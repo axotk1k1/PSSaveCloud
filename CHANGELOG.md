@@ -11,7 +11,10 @@ The current overview is in [README.md](README.md).
   address is filled in and can be changed under **Advanced**.
 - A built-in cloud build is not affected, apart from this fix: numbered instructions no longer
   split into columns or overflow a narrow screen.
-- Tested on the PC only. **Not tested with a real Koofr account** or any connected storage.
+- The preset was tested on the PC only. **Not tested with a real Koofr account** or any
+  connected storage.
+- Seen on the 12.40 console with the home build, from a PC browser: starts as 1.2.0, saved
+  settings unchanged, **Check connection** succeeds.
 
 ## Version 1.1.0 — set up your own cloud in the dashboard (home build)
 
