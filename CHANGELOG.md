@@ -25,8 +25,10 @@ said **Backed up when you close it**, and the only trace was one line in Activit
   the test WebDAV server; then 3 failures and 3 errors remain in the Google and online-update tests.
 - Seen on the 12.40 console with the home build: starts as 1.2.1; a manual backup of
   `PPSA38500` was exported, uploaded to the home WebDAV server and its hash matches there.
-  **Not yet seen on the console:** an automatic backup after closing a game with this version,
-  the new card text and notification, and a game already open at start.
+  Then, with PSSaveCloud already running, *Grand Theft Auto VI* was played and closed: the
+  automatic backup was made, uploaded and its hash matches on the server.
+  **Not yet seen on the console:** the new card text and notification, turning the switch on
+  while playing, and a game already open at start.
 
 ## Version 1.2.0 — Koofr preset
 
