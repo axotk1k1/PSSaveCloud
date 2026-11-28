@@ -124,6 +124,10 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
 - Linux build environment with `clang-18`, `lld-18`, `python3`, `curl`, `unzip`, and the PS5 Payload SDK (with curl/OpenSSL libraries) at `/opt/ps5-payload-sdk` (`PS5_PAYLOAD_SDK`)
 - Somewhere to keep saves: your computer (see above), Yandex Disk, or a WebDAV server (`rclone serve webdav`, Nextcloud, Synology/QNAP NAS)
 
+#### Download the ready build
+
+Get `pscloud-dashboard.elf` from the [latest release](https://github.com/axotk1k1/PSSaveCloud/releases/latest), check it against `SHA256SUMS.txt`, and continue at step 4 below. It carries no password: set your cloud up on the Cloud settings page. Building it yourself is only needed to change it or to build your server in.
+
 #### Build `pscloud-dashboard.elf`
 
 **Public build (no password inside, set the cloud up in the browser):** run `scripts/build-home.sh --public`, then continue at step 4. This ELF may be shared.
@@ -182,6 +186,7 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
 | **Home build on a 12.40 console** | Dashboard starts; game-close backup; manual backup and upload of one game to a home WebDAV server; moving a save from `PPSA08332` into an existing save of `PPSA08329` loaded in *God of War Ragnarök* (`0.34.34`); moving several saves into slots created by the game loaded with the right progress |
 | **Known issues / Does not work** | Saves created by copying (`0.34.37`) did not appear in *God of War Ragnarök* on 12.40; file permissions cause was identified and fixed in `0.34.39` (not yet confirmed in-game). Creating fresh save containers on 12.40 and 13.60 makes a smaller container than requested (refused on `0.34.35`; since `0.34.37` cross-region move copies an existing slot instead, untested on console; sharing does not create slots on 12.40/13.60) |
 | **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Stop process** |
+| **`1.2.0` public release ELF** | Built from the public source without a password; automated tests pass. **This ELF has not been run on a console** |
 | **`1.2.0` home build on a 12.40 console, from a PC browser** | Starts and reports `1.2.0`; saved settings unchanged; built-in server shown; **Check connection** succeeds over HTTPS |
 | **`1.2.0` Koofr preset, tested on the PC only** | Card, storage list, translation, keeping an address with `%20`. **Not tested:** a real Koofr account, Google Drive, OneDrive or Dropbox through it |
 | **`1.1.0` built-in cloud on a 12.40 console, from a PC browser** | Starts and reports `1.1.0`, `builtin_cloud: true`; saved settings unchanged; Cloud settings shows the built-in server; **Check connection** succeeds over HTTPS (HTTP 207) |
@@ -290,6 +295,10 @@ flowchart LR
 - Linux-окружение для сборки: `clang-18`, `lld-18`, `python3`, `curl`, `unzip` и установленный PS5 Payload SDK (с библиотеками curl/OpenSSL) в `/opt/ps5-payload-sdk` (`PS5_PAYLOAD_SDK`)
 - Место для сохранений: ваш ПК (см. выше), Яндекс.Диск или WebDAV-сервер (`rclone serve webdav`, Nextcloud, NAS)
 
+#### Скачать готовую сборку
+
+Возьмите `pscloud-dashboard.elf` из [последнего релиза](https://github.com/axotk1k1/PSSaveCloud/releases/latest), сверьте его с `SHA256SUMS.txt` и переходите к шагу 4 ниже. Пароля внутри нет: облако настраивается на странице настроек облака. Собирать самому нужно, только чтобы что-то изменить или вшить свой сервер.
+
 #### Сборка `pscloud-dashboard.elf`
 
 **Публичная сборка (без пароля внутри, облако настраивается в браузере):** выполните `scripts/build-home.sh --public` и переходите к шагу 4. Такой ELF можно передавать другим.
@@ -340,6 +349,7 @@ flowchart LR
 | **Home build на консоли 12.40** | Запуск панели; бэкап при закрытии игры; ручной бэкап и выгрузка игры на домашний WebDAV-сервер; перенос сохранения из `PPSA08332` в существующий слот `PPSA08329` с загрузкой в *God of War Ragnarök* (`0.34.34`); перенос нескольких сейвов в слоты, созданные игрой |
 | **Известные ограничения / Не работает** | Созданные копированием сейвы (`0.34.37`) не отображались в *God of War Ragnarök* на 12.40; причина (права доступа к файлам) найдена и исправлена в `0.34.39` (проверка в игре ожидается). На 12.40 и 13.60 создание новых контейнеров даёт меньший размер; в `0.34.37` межрегиональный перенос копирует существующий слот (не проверено на консоли), а обычный Share новые слоты там не создаёт |
 | **Home build `0.34.40` (только ПК-тесты)** | Бэкап слота без игровых файлов; перенос между регионами для других игр; создание недостающих слотов (включая копирование на 12.40); новый экран выбора сохранений; остановка через **Завершить процесс** |
+| **Публичный ELF релиза `1.2.0`** | Собран из публичного кода без пароля; автотесты проходят. **Этот ELF на консоли не запускался** |
 | **Домашняя сборка `1.2.0` на консоли 12.40, из браузера ПК** | Запускается и сообщает `1.2.0`; сохранённые настройки не изменились; показан встроенный сервер; **Проверить подключение** проходит по HTTPS |
 | **Карточка Koofr `1.2.0` (только ПК-тесты)** | Карточка, список хранилищ, перевод, сохранение адреса с `%20`. **Не проверено:** настоящий аккаунт Koofr, а также Google Drive, OneDrive и Dropbox через него |
 | **Встроенное облако `1.1.0` на консоли 12.40, из браузера ПК** | Запускается, сообщает `1.1.0` и `builtin_cloud: true`; сохранённые настройки не изменились; на странице показан встроенный сервер; **Проверить подключение** проходит по HTTPS (HTTP 207) |

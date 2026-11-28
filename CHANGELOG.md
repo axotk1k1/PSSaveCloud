@@ -3,7 +3,10 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
-## Version 1.2.0 — Koofr preset (home build)
+## Version 1.2.0 — Koofr preset
+
+First release with a ready `pscloud-dashboard.elf`: a public build, without any password. That
+ELF has not been run on a console; the same code with a built-in cloud was seen on 12.40.
 
 - Fourth card on **Cloud settings** (public build): **Koofr**, with a list of the storage inside
   it (Koofr itself, or Google Drive, OneDrive or Dropbox connected to the Koofr account), the
