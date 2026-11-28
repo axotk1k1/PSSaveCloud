@@ -14,6 +14,8 @@ The current overview is in [README.md](README.md).
   the main screen. Nothing is downloaded or installed. The page's security policy now allows
   connections to `https://api.github.com`.
 - The live console scripts in `tools/` compare with `VERSION` instead of old fixed versions.
+- Seen on the 12.40 console, from a PC browser: starts, reports 1.0.0, the check finds no
+  releases and shows nothing on the main screen. Not checked in the PS5 browser.
 
 ## Version 0.34.44 — new dashboard design, English and Russian (beta, home build)
 
