@@ -274,7 +274,8 @@ class CloudPageTest(unittest.TestCase):
                      'https://id.yandex.ru/security/app-passwords', 'id="scriptWindows"', 'id="scriptUnix"',
                      'id="builtinCloud"', 'The built-in home server is used', 'id="urlDetails"'):
             self.assertIn(text, self.HTML)
-        self.assertNotIn('Your home server', self.HTML)  # no address fixed in the page
+        # The built-in server's address comes from the console; the page itself fixes none.
+        self.assertIn('<p id="builtinAddress" class="subtitle serveraddress" data-noi18n></p>', self.HTML)
 
     def test_script_generator_and_russian(self):
         node = shutil.which('node')
