@@ -251,6 +251,16 @@ class BuildModeTest(unittest.TestCase):
         self.assertNotIn('secret-pass', (self.root / 'pscloud/pscloud.log').read_text())
         self.assertNotIn('secret-pass', json.dumps(state))
 
+    def test_address_with_an_escaped_space_is_kept_as_written(self):
+        # Koofr's address of a connected Google Drive: .../dav/Google%20Drive/PS5Backups
+        url = self.dav.url.replace('/PS5Backups', '/Google%20Drive/PS5Backups')
+        self.start(self.public)
+        self.assertEqual(self.connect(url), (200, 'Cloud connected and saved'))
+        self.assertIn(('MKCOL', '/Google%20Drive/PS5Backups'), [r[:2] for r in self.dav.requests])
+        self.assertIn(f'URL={url}\n', self.config.read_text())
+        self.start(self.public)
+        self.assertEqual(self.state()['url'], url)
+
     def test_build_with_a_password_uses_its_own_cloud(self):
         self.config.write_text(f'URL={self.dav.url}\nUSER=ps5\nPASSWORD=secret-pass\nCA_BUNDLE=/x\nMODE=once\n')
         self.start(self.builtin)
@@ -268,7 +278,7 @@ class CloudPageTest(unittest.TestCase):
     HTML = (ROOT / 'ps5/ui.html').read_text(encoding='utf-8')
 
     def test_presets_guides_and_builtin_view(self):
-        for mode in ('pc', 'yandex', 'webdav'):
+        for mode in ('pc', 'yandex', 'koofr', 'webdav'):
             self.assertIn(f'data-preset="{mode}"', self.HTML)
         for text in ('http://192.168.1.100:8091/PS5Backups', 'https://webdav.yandex.ru/PS5Backups',
                      'https://id.yandex.ru/security/app-passwords', 'id="scriptWindows"', 'id="scriptUnix"',
@@ -276,6 +286,45 @@ class CloudPageTest(unittest.TestCase):
             self.assertIn(text, self.HTML)
         # The built-in server's address comes from the console; the page itself fixes none.
         self.assertIn('<p id="builtinAddress" class="subtitle serveraddress" data-noi18n></p>', self.HTML)
+
+    def test_koofr_preset_offers_its_storages(self):
+        select = self.HTML[self.HTML.index('<select id="koofrPlace">'):]
+        select = select[:select.index('</select>')]
+        for place in ('Koofr', 'Google%20Drive', 'OneDrive', 'Dropbox'):
+            self.assertIn(f'<option value="https://app.koofr.net/dav/{place}/PS5Backups">', select)
+        self.assertIn("koofr:{url:'https://app.koofr.net/dav/Koofr/PS5Backups',user:''}", self.HTML)
+        self.assertIn('app.koofr.net → Preferences → Password → App passwords', self.HTML)
+        for text in ('Email (Koofr)', 'App password'):
+            self.assertIn(f"'{text}'", self.HTML)
+
+    def test_koofr_choice_fills_the_address(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('Node.js is required for the UI fixture')
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');const html=fs.readFileSync('ps5/ui.html','utf8');
+const from=html.indexOf('const CloudSetup=(()=>{'),to=html.indexOf("$('testCloud').addEventListener('click',");
+const urls=[...html.matchAll(/<option value="(https:\/\/app\.koofr\.net[^"]*)">/g)].map(m=>m[1]);assert.strictEqual(urls.length,4);
+const nodes=new Map(),buttons=['pc','yandex','koofr','webdav'].map(mode=>node(mode));
+function node(id){const n={id,value:'',textContent:'',open:false,hidden:false,dataset:{preset:id},handlers:{},options:id==='koofrPlace'?urls.concat('').map(value=>({value})):[],
+ addEventListener(e,f){n.handlers[e]=f;},setAttribute(){},focus(){n.focused=true;},setSelectionRange(){},click(){}};n.classList={toggle(c,on){if(c==='hidden')n.hidden=!!on;}};return n;}
+const $=id=>{if(!nodes.has(id))nodes.set(id,node(id));return nodes.get(id);};
+const ctx={$,PC_SCRIPTS:{},crypto:require('crypto').webcrypto,notify(){},document:{querySelectorAll:()=>buttons}};vm.createContext(ctx);
+vm.runInContext(html.slice(from,to),ctx);const run=c=>vm.runInContext(c,ctx);
+run("showCloudSettings({builtin_cloud:false,configured:false,url:'',username:''})");
+buttons[2].handlers.click();
+assert.strictEqual($('url').value,urls[0]);assert.strictEqual($('koofrPlace').value,urls[0]);assert(!$('guideKoofr').hidden&&$('guideYandex').hidden&&$('guidePc').hidden);
+assert.strictEqual($('urlDetails').open,false);assert.strictEqual($('usernameLabel').textContent,'Email (Koofr)');assert.strictEqual($('passwordLabel').textContent,'App password');
+$('username').value='me@example.com';$('koofrPlace').value=urls[1];$('koofrPlace').handlers.change();
+assert.strictEqual($('url').value,'https://app.koofr.net/dav/Google%20Drive/PS5Backups');assert.strictEqual($('username').value,'me@example.com');
+$('url').value='https://app.koofr.net/dav/Work/PS5Backups';$('url').handlers.input();assert.strictEqual($('koofrPlace').value,'');
+// A saved Koofr choice comes back as it was.
+run("cloudDirty=false;showCloudSettings({builtin_cloud:false,configured:true,url:'"+urls[3]+"',username:'me@example.com'})");
+assert.strictEqual(run('cloudMode'),'koofr');assert.strictEqual($('koofrPlace').value,urls[3]);assert(!$('passwordKept').hidden);
+buttons[1].handlers.click();assert($('guideKoofr').hidden);buttons[2].handlers.click();assert.strictEqual($('url').value,urls[3]);
+"""
+        run = subprocess.run([node, '-e', script], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_script_generator_and_russian(self):
         node = shutil.which('node')
@@ -308,7 +357,7 @@ const source=fs.readFileSync('ps5/dashboard.c','utf8');
 const part=source.slice(source.indexOf('static const char *cloud_form('),source.indexOf('static void action('));
 const answers=[...part.matchAll(/(?:return |snprintf\(why,sizeof why,)"([^"]{12,})"/g)].map(m=>m[1].replace(/%ld/g,'401'));
 answers.push('Cloud connected and saved');assert(answers.length>10);
-for(const text of texts.concat(answers).filter(t=>/[A-Za-z]{4}/.test(t)&&!/^(https|id\.yandex|…|Nextcloud$)/.test(t)))assert.notStrictEqual(ctx.window.russian(text),text,'no Russian: '+text);
+for(const text of texts.concat(answers).filter(t=>/[A-Za-z]{4}/.test(t)&&!/^(https|id\.yandex|app\.koofr|…|Koofr$|Nextcloud$)/.test(t)))assert.notStrictEqual(ctx.window.russian(text),text,'no Russian: '+text);
 """
             run = subprocess.run([node, '-e', script, str(page)], cwd=ROOT, capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

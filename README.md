@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.1.0-8b7bff?logo=github&logoColor=white" alt="Version 1.1.0"/>
+  <img src="https://img.shields.io/badge/Version-1.2.0-8b7bff?logo=github&logoColor=white" alt="Version 1.2.0"/>
   <img src="https://img.shields.io/badge/PS5-jailbroken%201.00--13.60-4fc3ff?logo=playstation&logoColor=white" alt="For jailbroken PS5"/>
   <img src="https://img.shields.io/badge/WebDAV-AES--256-34d399" alt="WebDAV + AES-256"/>
 </p>
@@ -28,7 +28,7 @@
 **PSSaveCloud** runs as a single ELF payload on an already-jailbroken PS5 and serves its whole
 interface over your home network. Forked from
 [bc160201983/ps5-cloud-save](https://github.com/bc160201983/ps5-cloud-save) (base `0.34.28`) and
-adapted for your own WebDAV storage (your computer, a NAS, Nextcloud or Yandex Disk) with no Google Drive.
+adapted for your own WebDAV storage (your computer, a NAS, Nextcloud, Yandex Disk or Koofr). It has no Google sign-in of its own; Google Drive is reachable through Koofr.
 The console never updates itself; the dashboard in your browser only checks GitHub for a newer release.
 
 There is nothing to install on your PC or phone. Build or send `pscloud-dashboard.elf` to the
@@ -83,6 +83,12 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
 1. Create an **app password** for WebDAV (files) at [id.yandex.ru/security/app-passwords](https://id.yandex.ru/security/app-passwords). Your mail password will not work.
 2. **Cloud settings → Yandex Disk**: enter your login and the app password, press **Save and check**.
 
+**🇪🇺 Koofr (also a bridge to Google Drive, OneDrive, Dropbox)** *(not tested with a real account)*
+
+1. For Google Drive, OneDrive or Dropbox, connect it in your Koofr account first.
+2. Create an app password: [app.koofr.net](https://app.koofr.net) → Preferences → Password → App passwords.
+3. **Cloud settings → Koofr**: choose the storage, enter your Koofr e-mail and the app password, press **Save and check**. If you renamed the storage in Koofr, change the address under **Advanced**.
+
 **⚙️ Other WebDAV (Nextcloud, NAS)**: enter the folder address (`https://…`, or `http://…` on your home network), login and password.
 
 ---
@@ -92,7 +98,7 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
 - **New-release notice.** The version is shown beside the logo. Your browser checks [GitHub releases](https://github.com/axotk1k1/PSSaveCloud/releases) every few hours and shows a banner when a newer one is published; **Check for updates** is in Cloud settings. Nothing is downloaded or installed.
 - **English and Russian dashboard.** Game cards with covers, slot counts and the time of the last save; filters for all, installed and cloud-only games (not installed, with a backup kept on the PS5); quick actions behind **•••**. Switch the language with the flag button; the choice is remembered in the browser.
 - **Home-screen tile and browser** *(beta)*. PSSaveCloud registers a **PSSaveCloud** tile (`PSSC00001`) under **Media** that opens the dashboard, and at start opens it in the PS5 browser when no game is running (create `/data/pscloud/no-browser` to turn that off). The payload must be running for the page to load. Copies of the system application databases are kept in `/data/pscloud/` from before the registration.
-- **Your cloud, two ways.** Build with `HOME_PASS` and the server, login, password and optional `home-ca.pem` are compiled in. Build without it (`--public`) and set up your computer, Yandex Disk or any WebDAV on the Cloud settings page. Plain `http://` is accepted only on your home network. There is no Google Drive and no self-update.
+- **Your cloud, two ways.** Build with `HOME_PASS` and the server, login, password and optional `home-ca.pem` are compiled in. Build without it (`--public`) and set up your computer, Yandex Disk, Koofr or any WebDAV on the Cloud settings page. Plain `http://` is accepted only on your home network. There is no Google Drive and no self-update.
 - **Back up when you close a game.** PSSaveCloud notices when a game has really closed (not just between autosaves) and backs it up, with a notification on the PS5. The per-game switch is remembered in browser `localStorage`.
 - **Back up all games** in one go, or **every night** at the hour you choose. Unchanged saves are skipped.
 - **Readable save names.** Slots show the PS5's own labels, like `"Slot 1 [Auto] A Debt Repaid"`, with each slot's picture.
@@ -176,6 +182,7 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
 | **Home build on a 12.40 console** | Dashboard starts; game-close backup; manual backup and upload of one game to a home WebDAV server; moving a save from `PPSA08332` into an existing save of `PPSA08329` loaded in *God of War Ragnarök* (`0.34.34`); moving several saves into slots created by the game loaded with the right progress |
 | **Known issues / Does not work** | Saves created by copying (`0.34.37`) did not appear in *God of War Ragnarök* on 12.40; file permissions cause was identified and fixed in `0.34.39` (not yet confirmed in-game). Creating fresh save containers on 12.40 and 13.60 makes a smaller container than requested (refused on `0.34.35`; since `0.34.37` cross-region move copies an existing slot instead, untested on console; sharing does not create slots on 12.40/13.60) |
 | **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Stop process** |
+| **`1.2.0` Koofr preset, tested on the PC only** | Card, storage list, translation, keeping an address with `%20`. **Not tested:** a real Koofr account, Google Drive, OneDrive or Dropbox through it |
 | **`1.1.0` built-in cloud on a 12.40 console, from a PC browser** | Starts and reports `1.1.0`, `builtin_cloud: true`; saved settings unchanged; Cloud settings shows the built-in server; **Check connection** succeeds over HTTPS (HTTP 207) |
 | **`1.1.0` setting up your own cloud, tested on the PC only** | Public build against a test WebDAV server; address rule for `http://`; preset cards; Linux script with rclone, including an upload over HTTP. **Not tested:** public build on a console, Windows script, macOS, real Yandex Disk, `.local` names on the PS5, upload from a console to a computer over HTTP |
 | **`1.0.0` on a 12.40 console, from a PC browser** | Starts; `/api/state` reports `1.0.0`; version badge shown; the check of GitHub releases answers "no releases yet" and shows no banner. A real new-release notice has not been seen (no release is published); comparison, caching, offline cases and the banner are covered by PC tests. Not checked in the PS5 browser |
@@ -204,8 +211,8 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 **PSSaveCloud** — это автономный ELF-payload для взломанной PS5 (jailbreak), который поднимает
 удобный веб-интерфейс в вашей домашней сети. Проект является форком
 [bc160201983/ps5-cloud-save](https://github.com/bc160201983/ps5-cloud-save) (на базе `0.34.28`),
-адаптированным под работу с **вашим собственным WebDAV-хранилищем** (ПК, NAS, Nextcloud или Яндекс.Диск) — без
-и Google Drive. Консоль сама не обновляется: панель в вашем браузере только проверяет на GitHub, вышла ли новая версия.
+адаптированным под работу с **вашим собственным WebDAV-хранилищем** (ПК, NAS, Nextcloud, Яндекс.Диск или Koofr) — без
+собственного входа в Google (Google Drive доступен через Koofr). Консоль сама не обновляется: панель в вашем браузере только проверяет на GitHub, вышла ли новая версия.
 
 На ПК или телефон ничего устанавливать не нужно: соберите и отправьте `pscloud-dashboard.elf` на
 консоль, откройте `http://<IP-вашей-PS5>:8082` в любом браузере и управляйте сохранениями с компьютера,
@@ -249,13 +256,19 @@ flowchart LR
 1. Создайте **пароль приложения** для WebDAV (файлы) на [id.yandex.ru/security/app-passwords](https://id.yandex.ru/security/app-passwords). Пароль от почты не подойдёт.
 2. **Настройки облака → Яндекс.Диск**: введите логин и пароль приложения, нажмите **Сохранить и проверить**.
 
+**🇪🇺 Koofr (в том числе мост к Google Drive, OneDrive, Dropbox)** *(с настоящим аккаунтом не проверялось)*
+
+1. Для Google Drive, OneDrive или Dropbox сначала подключите его в аккаунте Koofr.
+2. Создайте пароль приложения: [app.koofr.net](https://app.koofr.net) → Preferences → Password → App passwords.
+3. **Настройки облака → Koofr**: выберите хранилище, введите e-mail Koofr и пароль приложения, нажмите **Сохранить и проверить**. Если вы переименовали хранилище в Koofr, измените адрес в разделе **Дополнительно**.
+
 **⚙️ Свой WebDAV (Nextcloud, NAS)**: адрес папки (`https://…` или `http://…` в домашней сети), логин и пароль.
 
 ---
 
 ### ✨ Возможности
 
-- **Своё облако двумя способами.** При сборке с `HOME_PASS` адрес, логин, пароль и (опционально) `home-ca.pem` вшиваются в ELF. При сборке без пароля (`--public`) ваш ПК, Яндекс.Диск или любой WebDAV настраиваются на странице настроек облака. Обычный `http://` принимается только в домашней сети. Google Drive и самообновления нет.
+- **Своё облако двумя способами.** При сборке с `HOME_PASS` адрес, логин, пароль и (опционально) `home-ca.pem` вшиваются в ELF. При сборке без пароля (`--public`) ваш ПК, Яндекс.Диск, Koofr или любой WebDAV настраиваются на странице настроек облака. Обычный `http://` принимается только в домашней сети. Google Drive и самообновления нет.
 - **Бэкап при закрытии игры.** PSSaveCloud отслеживает реальное закрытие игры (не путая его с автосохранениями), делает копию и показывает уведомление на экране PS5. Переключатель для каждой игры запоминается в `localStorage` браузера.
 - **Массовый и ночной бэкап.** Резервное копирование всех игр одной кнопкой или автоматически ночью в выбранный час. Неизменённые сохранения пропускаются.
 - **Понятные названия слотов.** Отображаются системные названия PS5 (например, `"Slot 1 [Auto] A Debt Repaid"`) и обложки/иконки слотов.
@@ -326,6 +339,7 @@ flowchart LR
 | **Home build на консоли 12.40** | Запуск панели; бэкап при закрытии игры; ручной бэкап и выгрузка игры на домашний WebDAV-сервер; перенос сохранения из `PPSA08332` в существующий слот `PPSA08329` с загрузкой в *God of War Ragnarök* (`0.34.34`); перенос нескольких сейвов в слоты, созданные игрой |
 | **Известные ограничения / Не работает** | Созданные копированием сейвы (`0.34.37`) не отображались в *God of War Ragnarök* на 12.40; причина (права доступа к файлам) найдена и исправлена в `0.34.39` (проверка в игре ожидается). На 12.40 и 13.60 создание новых контейнеров даёт меньший размер; в `0.34.37` межрегиональный перенос копирует существующий слот (не проверено на консоли), а обычный Share новые слоты там не создаёт |
 | **Home build `0.34.40` (только ПК-тесты)** | Бэкап слота без игровых файлов; перенос между регионами для других игр; создание недостающих слотов (включая копирование на 12.40); новый экран выбора сохранений; остановка через **Завершить процесс** |
+| **Карточка Koofr `1.2.0` (только ПК-тесты)** | Карточка, список хранилищ, перевод, сохранение адреса с `%20`. **Не проверено:** настоящий аккаунт Koofr, а также Google Drive, OneDrive и Dropbox через него |
 | **Встроенное облако `1.1.0` на консоли 12.40, из браузера ПК** | Запускается, сообщает `1.1.0` и `builtin_cloud: true`; сохранённые настройки не изменились; на странице показан встроенный сервер; **Проверить подключение** проходит по HTTPS (HTTP 207) |
 | **Настройка своего облака `1.1.0` (только ПК-тесты)** | Публичная сборка с тестовым WebDAV-сервером; правило для `http://`; карточки выбора; Linux-скрипт с rclone, включая выгрузку по HTTP. **Не проверено:** публичная сборка на консоли, скрипт Windows, macOS, настоящий Яндекс.Диск, имена `.local` на PS5, выгрузка с консоли на ПК по HTTP |
 | **`1.0.0` на консоли 12.40, из браузера ПК** | Запускается; `/api/state` сообщает `1.0.0`; значок версии виден; проверка релизов GitHub отвечает, что релизов нет, баннер не показывается. Настоящее уведомление о новой версии не наблюдалось (релизов нет); сравнение версий, кэш, отсутствие сети и баннер покрыты ПК-тестами. В браузере PS5 не проверялось |

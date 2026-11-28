@@ -3,6 +3,16 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.2.0 — Koofr preset (home build)
+
+- Fourth card on **Cloud settings** (public build): **Koofr**, with a list of the storage inside
+  it (Koofr itself, or Google Drive, OneDrive or Dropbox connected to the Koofr account), the
+  e-mail and an app password (app.koofr.net → Preferences → Password → App passwords). The
+  address is filled in and can be changed under **Advanced**.
+- A built-in cloud build is not affected, apart from this fix: numbered instructions no longer
+  split into columns or overflow a narrow screen.
+- Tested on the PC only. **Not tested with a real Koofr account** or any connected storage.
+
 ## Version 1.1.0 — set up your own cloud in the dashboard (home build)
 
 - A build **without** `HOME_PASS` (public build: `scripts/build-home.sh --public` or
