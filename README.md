@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="PSSaveCloud.jpg" alt="PSSaveCloud" width="220"/>
+  <img src="PSSaveCloud.png" alt="PSSaveCloud" width="220"/>
 </p>
 
 <h1 align="center">PSSaveCloud</h1>
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.34.40-8b7bff?logo=github&logoColor=white" alt="Version 0.34.40"/>
+  <img src="https://img.shields.io/badge/Version-1.0.0-8b7bff?logo=github&logoColor=white" alt="Version 1.0.0"/>
   <img src="https://img.shields.io/badge/PS5-jailbroken%201.00--13.60-4fc3ff?logo=playstation&logoColor=white" alt="For jailbroken PS5"/>
   <img src="https://img.shields.io/badge/WebDAV-HTTPS%20%2B%20AES--256-34d399" alt="HTTPS WebDAV + AES-256"/>
 </p>
@@ -28,8 +28,8 @@
 **PSSaveCloud** runs as a single ELF payload on an already-jailbroken PS5 and serves its whole
 interface over your home network. Forked from
 [bc160201983/ps5-cloud-save](https://github.com/bc160201983/ps5-cloud-save) (base `0.34.28`) and
-adapted for a dedicated self-hosted HTTPS WebDAV server with no external cloud, Google Drive, or
-GitHub update calls.
+adapted for a dedicated self-hosted HTTPS WebDAV server with no external cloud or Google Drive.
+The console never updates itself; the dashboard in your browser only checks GitHub for a newer release.
 
 There is nothing to install on your PC or phone. Build or send `pscloud-dashboard.elf` to the
 console, open `http://<PS5-IP>:8082` in a browser on the same network, and manage your saves from
@@ -61,7 +61,10 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 
 ### ✨ Features
 
-- **Private self-hosted WebDAV build.** Server URL, user, password and optional custom CA certificate (`home-ca.pem`) are compiled into `pscloud-dashboard.elf`. External cloud provider pickers, Google Drive, and GitHub self-update requests are removed so the payload talks only to your own network/server.
+- **New-release notice.** The version is shown beside the logo. Your browser checks [GitHub releases](https://github.com/axotk1k1/PSSaveCloud/releases) every few hours and shows a banner when a newer one is published; **Check for updates** is in Cloud settings. Nothing is downloaded or installed.
+- **English and Russian dashboard.** Game cards with covers, slot counts and the time of the last save; filters for all, installed and cloud-only games (not installed, with a backup kept on the PS5); quick actions behind **•••**. Switch the language with the flag button; the choice is remembered in the browser.
+- **Home-screen tile and browser** *(beta)*. PSSaveCloud registers a **PSSaveCloud** tile (`PSSC00001`) under **Media** that opens the dashboard, and at start opens it in the PS5 browser when no game is running (create `/data/pscloud/no-browser` to turn that off). The payload must be running for the page to load. Copies of the system application databases are kept in `/data/pscloud/` from before the registration.
+- **Private self-hosted WebDAV build.** Server URL, user, password and optional custom CA certificate (`home-ca.pem`) are compiled into `pscloud-dashboard.elf`. External cloud provider pickers, Google Drive and GitHub self-update are removed so the payload talks only to your own network/server.
 - **Back up when you close a game.** PSSaveCloud notices when a game has really closed (not just between autosaves) and backs it up, with a notification on the PS5. The per-game switch is remembered in browser `localStorage`.
 - **Back up all games** in one go, or **every night** at the hour you choose. Unchanged saves are skipped.
 - **Readable save names.** Slots show the PS5's own labels, like `"Slot 1 [Auto] A Debt Repaid"`, with each slot's picture.
@@ -75,7 +78,7 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 - **Change values in a save & running game** *(beta)*. Find numbers in saves or running game memory, narrow them down, save named edit profiles, queue changes with checksum repair and rollback copies, or freeze values in live memory (Freeze is disabled on console since `0.34.11` after crashes on 11.40; live memory editing and portable edit profiles await PS5 in-game verification).
 - **Encryption.** Optionally lock everything you upload with your own password (AES-256-GCM) before it leaves the console.
 - **USB drives.** Save a game to an exFAT USB drive, copy all backups, and restore from it. Duplicate copies are skipped.
-- **Stop from the browser** *(home build)*. **Завершить процесс** cleanly stops PSSaveCloud on the PS5 and frees port `8082` without rebooting; refused while saves are being written or uploaded.
+- **Stop from the browser** *(home build)*. **Stop process** cleanly stops PSSaveCloud on the PS5 and frees port `8082` without rebooting; refused while saves are being written or uploaded.
 - **Storage visibility & safe restore.** Everything PSSaveCloud keeps lives in `/data/pscloud`. Restores and replaces only run on a closed game, after verifying a temporary copy, and always preserve a rollback backup.
 
 ---
@@ -140,7 +143,11 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 | **Tested only by automated tests** | Full sync/send between two consoles; per-slot save-time comparison; creating missing slots and writing saves of games not installed or never played (system menu and in-game loading not yet checked); changing values in a save (Edit tab); size-only upload check; encryption against a real cloud; USB drives; nightly backup; rest-mode behavior |
 | **Home build on a 12.40 console** | Dashboard starts; game-close backup; manual backup and upload of one game to a home WebDAV server; moving a save from `PPSA08332` into an existing save of `PPSA08329` loaded in *God of War Ragnarök* (`0.34.34`); moving several saves into slots created by the game loaded with the right progress |
 | **Known issues / Does not work** | Saves created by copying (`0.34.37`) did not appear in *God of War Ragnarök* on 12.40; file permissions cause was identified and fixed in `0.34.39` (not yet confirmed in-game). Creating fresh save containers on 12.40 and 13.60 makes a smaller container than requested (refused on `0.34.35`; since `0.34.37` cross-region move copies an existing slot instead, untested on console; sharing does not create slots on 12.40/13.60) |
-| **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Завершить процесс** |
+| **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Stop process** |
+| **`1.0.0` update notice, tested on the PC only** | Version comparison, caching, offline and no-release cases, banner in English and Russian (automated tests and a headless browser). No release is published yet, so a real notice has not been seen |
+| **Home build `0.34.44` on a 12.40 console, from a PC browser** | New page loads; game cards with save time; Installed and Cloud Only filters; Russian. Card menu and translation of the other pages tested on the PC only. Not checked in the PS5 browser; no backup, upload or restore started from the new page |
+| **Home build `0.34.43` on a 12.40 console** | Dashboard starts and answers `/api/state`; the home-screen tile is registered (`sceAppInstUtilAppInstallAll`) and listed in `app.db` under Media; not registered again on the next start; the call opening the PS5 browser reports success |
+| **Home-screen tile, not yet checked** | How the tile looks on screen and whether pressing it opens the dashboard; the page opened in the browser; other firmware. `0.34.41` did not start on 12.40 |
 | **Firmware** | Tested on 7.00, 11.40, and 12.40 (home build). Other firmware from 1.00 to 13.60 is supported by the SDK but not yet tested |
 | **Live memory editor (`0.34.0`–`0.34.23`)** | Implemented with host memory-file and HTTP fixtures; PS5 in-game verification pending. Freeze is disabled on console since `0.34.11` after crashes on 11.40 |
 
@@ -163,8 +170,8 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 **PSSaveCloud** — это автономный ELF-payload для взломанной PS5 (jailbreak), который поднимает
 удобный веб-интерфейс в вашей домашней сети. Проект является форком
 [bc160201983/ps5-cloud-save](https://github.com/bc160201983/ps5-cloud-save) (на базе `0.34.28`),
-адаптированным под работу с **собственным приватным HTTPS WebDAV-сервером** — без сторонних облаков,
-Google Drive и запросов обновлений на GitHub.
+адаптированным под работу с **собственным приватным HTTPS WebDAV-сервером** — без сторонних облаков
+и Google Drive. Консоль сама не обновляется: панель в вашем браузере только проверяет на GitHub, вышла ли новая версия.
 
 На ПК или телефон ничего устанавливать не нужно: соберите и отправьте `pscloud-dashboard.elf` на
 консоль, откройте `http://<IP-вашей-PS5>:8082` в любом браузере и управляйте сохранениями с компьютера,
@@ -172,6 +179,9 @@ Google Drive и запросов обновлений на GitHub.
 
 Основные возможности PSSaveCloud:
 
+- **Сообщение о новой версии.** Версия показана рядом с логотипом. Браузер раз в несколько часов проверяет [релизы на GitHub](https://github.com/axotk1k1/PSSaveCloud/releases) и показывает баннер, когда выходит новая; кнопка **Проверить обновления** — в настройках облака. Ничего не скачивается и не устанавливается;
+- **Интерфейс на английском и русском**: карточки игр с обложками, числом слотов и временем последнего сохранения; фильтры «Все игры», «Установленные», «Только в облаке» (игра не установлена, но бэкап есть на PS5); быстрые действия в меню **•••**. Язык переключается кнопкой с флагом;
+- Ярлык **PSSaveCloud** (`PSSC00001`) в разделе **Мультимедиа** и открытие панели в браузере PS5 при запуске, если не запущена игра (отключается файлом `/data/pscloud/no-browser`). Чтобы страница открылась, payload должен быть запущен. Перед регистрацией копии системных баз приложений сохраняются в `/data/pscloud/`;
 - Автоматическое резервное копирование при закрытии игры или каждую ночь по расписанию;
 - Хранение версий на вашем собственном HTTPS WebDAV-сервере (`rclone`, Nextcloud, NAS и др.) с опциональным шифрованием AES-256;
 - **Синхронизация между двумя PS5** — напрямую по локальной сети или через ваше облако;
@@ -183,7 +193,7 @@ Google Drive и запросов обновлений на GitHub.
 
 ### ✨ Возможности
 
-- **Приватный WebDAV без лишних запросов.** Адрес сервера, логин, пароль и (опционально) собственный CA-сертификат (`home-ca.pem`) вшиваются при сборке `pscloud-dashboard.elf`. Выбор сторонних облаков, Google Drive и автообновление через GitHub удалены — payload общается только с вашей локальной сетью и сервером.
+- **Приватный WebDAV без лишних запросов.** Адрес сервера, логин, пароль и (опционально) собственный CA-сертификат (`home-ca.pem`) вшиваются при сборке `pscloud-dashboard.elf`. Выбор сторонних облаков, Google Drive и самообновление через GitHub удалены — payload общается только с вашей локальной сетью и сервером.
 - **Бэкап при закрытии игры.** PSSaveCloud отслеживает реальное закрытие игры (не путая его с автосохранениями), делает копию и показывает уведомление на экране PS5. Переключатель для каждой игры запоминается в `localStorage` браузера.
 - **Массовый и ночной бэкап.** Резервное копирование всех игр одной кнопкой или автоматически ночью в выбранный час. Неизменённые сохранения пропускаются.
 - **Понятные названия слотов.** Отображаются системные названия PS5 (например, `"Slot 1 [Auto] A Debt Repaid"`) и обложки/иконки слотов.
@@ -250,6 +260,10 @@ Google Drive и запросов обновлений на GitHub.
 | **Home build на консоли 12.40** | Запуск панели; бэкап при закрытии игры; ручной бэкап и выгрузка игры на домашний WebDAV-сервер; перенос сохранения из `PPSA08332` в существующий слот `PPSA08329` с загрузкой в *God of War Ragnarök* (`0.34.34`); перенос нескольких сейвов в слоты, созданные игрой |
 | **Известные ограничения / Не работает** | Созданные копированием сейвы (`0.34.37`) не отображались в *God of War Ragnarök* на 12.40; причина (права доступа к файлам) найдена и исправлена в `0.34.39` (проверка в игре ожидается). На 12.40 и 13.60 создание новых контейнеров даёт меньший размер; в `0.34.37` межрегиональный перенос копирует существующий слот (не проверено на консоли), а обычный Share новые слоты там не создаёт |
 | **Home build `0.34.40` (только ПК-тесты)** | Бэкап слота без игровых файлов; перенос между регионами для других игр; создание недостающих слотов (включая копирование на 12.40); новый экран выбора сохранений; остановка через **Завершить процесс** |
+| **Сообщение о версии `1.0.0` (только ПК-тесты)** | Сравнение версий, кэш, отсутствие сети и релизов, баннер на английском и русском (автотесты и headless-браузер). Опубликованных релизов ещё нет, настоящее уведомление не наблюдалось |
+| **Home build `0.34.44` на консоли 12.40, из браузера ПК** | Новая страница загружается; карточки игр со временем сохранения; фильтры «Установленные» и «Только в облаке»; русский язык. Меню карточки и перевод остальных страниц проверены только на ПК. В браузере PS5 не проверялось; бэкап, выгрузка и восстановление с новой страницы не запускались |
+| **Home build `0.34.43` на консоли 12.40** | Панель запускается и отвечает на `/api/state`; ярлык зарегистрирован (`sceAppInstUtilAppInstallAll`) и записан в `app.db` в разделе «Мультимедиа»; при следующем запуске повторной регистрации нет; вызов открытия браузера PS5 завершается успешно |
+| **Ярлык на главном экране, ещё не проверено** | Вид плитки на экране и открытие панели по нажатию; отображение страницы в браузере; другие прошивки. `0.34.41` на 12.40 не запускалась |
 | **Прошивки** | Проверено на 7.00, 11.40 и 12.40. Остальные прошивки от 1.00 до 13.60 поддерживаются SDK, но не тестировались |
 | **Live-редактор памяти (`0.34.0`–`0.34.23`)** | Реализован и покрыт хост-тестами; проверка в реальных играх на PS5 не завершена. Заморозка (Freeze) отключена на консоли с `0.34.11` после вылетов на 11.40 |
 

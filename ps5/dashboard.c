@@ -26,6 +26,16 @@ static const char home_url[]=HOME_URL,home_user[]=HOME_USER,home_pass[]=HOME_PAS
 #ifndef PSCLOUD_HAS_CA_BUNDLE
 static const unsigned char pscloud_ca_bundle[1]={0};static const size_t pscloud_ca_bundle_size=0;
 #endif
+/* The home-screen tile's picture, built in when the build provides icon.h (see ps5/Makefile). */
+#if defined(__has_include)
+#if __has_include("icon.h")
+#include "icon.h"
+#define PSCLOUD_HAS_ICON 1
+#endif
+#endif
+#ifndef PSCLOUD_HAS_ICON
+static const unsigned char pscloud_icon_png[1]={0};static const size_t pscloud_icon_png_size=0;
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include "ui.h"
@@ -47,6 +57,7 @@ static const unsigned char pscloud_ca_bundle[1]={0};static const size_t pscloud_
 #include <errno.h>
 #include <time.h>
 #include <openssl/evp.h>
+#include <sqlite3.h>
 #include <sys/statvfs.h>
 #ifndef PSCLOUD_HOST_TEST
 #include <ps5/kernel.h>
@@ -60,6 +71,7 @@ int sceKernelGetAppInfo(pid_t pid,void *info);
 /* The foreground game, as ProsperoMgr reads it. */
 int sceSystemServiceGetAppIdOfRunningBigApp(void);
 int sceSystemServiceGetAppTitleId(int app_id,char *title_id);
+#include <dlfcn.h>
 #endif
 /* Whether a process of this game is running: 1 yes, 0 no, -1 process list unavailable.
  * Games may mount saves only while writing, so an unmounted save does not mean closed. */
@@ -300,7 +312,7 @@ static void send_all(int sock,const char *data,size_t size) {
 static void respond(int sock,int status,const char *type,const char *data,size_t size) {
     char cookie[192]={0};
     if(!strncmp(type,"text/html",9))snprintf(cookie,sizeof cookie,"Set-Cookie: PSCloudSession=%s; Path=/; HttpOnly; SameSite=Strict\r\n",token);
-    char header[1024];int n=snprintf(header,sizeof header,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\n%sX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'\r\n\r\n",status,status==200?"OK":"Error",type,size,cookie);
+    char header[1024];int n=snprintf(header,sizeof header,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\n%sX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; frame-ancestors 'none'\r\n\r\n",status,status==200?"OK":"Error",type,size,cookie);
     send_all(sock,header,(size_t)n);send_all(sock,data,size);
 }
 static void message(int sock,int status,const char *text) {
@@ -452,6 +464,19 @@ static int remote_snapshot(const struct settings *cloud,const struct pscloud_sna
     if(status!=200 || metadata(text,s) || strcmp(s->user,chosen->user) || strcmp(s->title,chosen->title) || strcmp(s->slot,chosen->slot))return -1;
     return 0;
 }
+/* Whether this PS5 keeps a backup of the game: an archive waiting for upload (.zip.ready) or
+ * already uploaded (.zip.sent). */
+static int has_local_backup(const char *title) {
+    char path[1400],part[16];snprintf(path,sizeof path,"%s/spool",root);snprintf(part,sizeof part,"-%.9s-",title);
+    int fd=pscloud_open_directory(path);if(fd<0)return 0;
+    DIR *d=fdopendir(fd);if(!d) {close(fd);return 0;}
+    struct dirent *e;int found=0;
+    while(!found&&(e=readdir(d))) {
+        const char *end=strstr(e->d_name,".zip.");
+        found=end&&(!strcmp(end,".zip.ready")||!strcmp(end,".zip.sent"))&&strstr(e->d_name,part)!=NULL;
+    }
+    closedir(d);return found;
+}
 static void games(int sock) {
     const size_t cap=262144;char *json=malloc(cap);if(!json) {message(sock,500,"Out of memory");return;}
     snprintf(json,cap,"{\"games\":[");size_t pos=strlen(json);unsigned count=0;
@@ -474,13 +499,15 @@ static void games(int sock) {
             escaped(escaped_name,sizeof escaped_name,name);
             int titlefd=openat(fd,t->d_name,O_RDONLY | O_DIRECTORY | O_NOFOLLOW);if(titlefd<0)continue;
             DIR *slots=fdopendir(titlefd);if(!slots) {close(titlefd);continue;}struct dirent *e;
+            int backed=has_local_backup(t->d_name);
             while((e=readdir(slots)) && count<256) {
                 if(strncmp(e->d_name,"sdimg_",6) || !strncmp(e->d_name,"sdimg_sce_bu_",13) || !safe_word(e->d_name+6,63))continue;
                 int supported=safe_word(e->d_name+6,63);
                 char main[128],sub[128],detail[256],emain[800],esub[800],edetail[1600];
                 pscloud_save_slot_info(home,u->d_name,t->d_name,e->d_name+6,main,sizeof main,sub,sizeof sub,detail,sizeof detail);
                 escaped(emain,sizeof emain,main);escaped(esub,sizeof esub,sub);escaped(edetail,sizeof edetail,detail);
-                int written=snprintf(json+pos,cap-pos,"%s{\"user\":\"%s\",\"title\":\"%s\",\"slot\":\"%s\",\"name\":\"%s\",\"icon\":\"/api/icon?title=%s\",\"installed\":%s,\"supported\":%s,\"label\":\"%s\",\"sub\":\"%s\",\"detail\":\"%s\"}",count?",":"",u->d_name,t->d_name,e->d_name+6,escaped_name,t->d_name,installed?"true":"false",supported?"true":"false",emain,esub,edetail);
+                struct stat image;long long modified=fstatat(dirfd(slots),e->d_name,&image,AT_SYMLINK_NOFOLLOW)?0:(long long)image.st_mtime;
+                int written=snprintf(json+pos,cap-pos,"%s{\"user\":\"%s\",\"title\":\"%s\",\"slot\":\"%s\",\"name\":\"%s\",\"icon\":\"/api/icon?title=%s\",\"installed\":%s,\"supported\":%s,\"label\":\"%s\",\"sub\":\"%s\",\"detail\":\"%s\",\"modified\":%lld,\"backup\":%s}",count?",":"",u->d_name,t->d_name,e->d_name+6,escaped_name,t->d_name,installed?"true":"false",supported?"true":"false",emain,esub,edetail,modified,backed?"true":"false");
                 if(written<0 || (size_t)written>=cap-pos-4)break;
                 pos+=(size_t)written;count++;
             }
@@ -3000,6 +3027,186 @@ static int take_over(unsigned port) {
     if(!strncmp(reply,"HTTP/1.1 200",12))return 0;
     return !strncmp(reply,"HTTP/1.1 409",12)?1:-1;
 }
+/* A home-screen tile that opens this dashboard: /user/app/<id>/sce_sys with param.json and
+ * icon0.png, registered with the system. Only the tile's own two files are ever written. */
+#define HOME_ICON_ID "PSSC00001"
+#define HOME_ICON_URL "http://127.0.0.1:8082/"
+static const char home_icon_param[]=
+    "{\n"
+    "  \"applicationCategoryType\": 65536,\n" /* a web application: shown under Media */
+    "  \"deeplinkUri\": \"" HOME_ICON_URL "\",\n"
+    "  \"localizedParameters\": {\n"
+    "    \"defaultLanguage\": \"en-US\",\n"
+    "    \"en-US\": {\n"
+    "      \"titleName\": \"PSSaveCloud\"\n"
+    "    }\n"
+    "  },\n"
+    "  \"titleId\": \"" HOME_ICON_ID "\"\n"
+    "}\n";
+/* What failed last, for the log. */
+static const char *home_icon_step="";
+static int home_icon_error;
+static int home_icon_failed(const char *step) {home_icon_error=errno;home_icon_step=step;return -1;}
+static int home_icon_directory(int parent,const char *name) {
+    /* The result is not checked: on the PS5 an existing folder did not report EEXIST. Opening
+     * it as a folder, without following a link, is the check. */
+    (void)mkdirat(parent,name,0755);
+    int fd=openat(parent,name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    if(fd<0)return home_icon_failed("opening a folder");
+    if(fd>=0)(void)fchmod(fd,0755); /* the system menu must be able to read it */
+    return fd;
+}
+/* Replaces a file in one step, and only when its content differs. */
+static int home_icon_file(int dir,const char *name,const void *data,size_t size) {
+    int fd=openat(dir,name,O_RDONLY|O_NOFOLLOW);
+    if(fd>=0) {
+        struct stat st;int same=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&(size_t)st.st_size==size;
+        for(size_t at=0;same&&at<size;) {
+            unsigned char block[4096];ssize_t n=read(fd,block,sizeof block);
+            if(n<=0||(size_t)n>size-at||memcmp(block,(const unsigned char *)data+at,(size_t)n))same=0;
+            else at+=(size_t)n;
+        }
+        close(fd);if(same)return 0;
+    }
+    char part[64];snprintf(part,sizeof part,"%s.part",name);
+    (void)unlinkat(dir,part,0);
+    fd=openat(dir,part,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0644);if(fd<0)return home_icon_failed("creating a file");
+    const char *step=NULL;int error=0;
+    if(fchmod(fd,0644)) {step="setting permissions";error=errno;}
+    for(size_t at=0;!step&&at<size;) {
+        ssize_t n=write(fd,(const unsigned char *)data+at,size-at);
+        if(n<=0) {step="writing a file";error=errno;}else at+=(size_t)n;
+    }
+    if(!step&&fsync(fd)) {step="saving a file";error=errno;}
+    if(close(fd)&&!step) {step="closing a file";error=errno;}
+    if(!step&&renameat(dir,part,dir,name)) {step="replacing a file";error=errno;}
+    if(step) {(void)unlinkat(dir,part,0);errno=error;return home_icon_failed(step);}
+    return 0;
+}
+/* 0 written or already current, 1 the folder holds another application, -1 failed. */
+static int home_icon_write(const char *apps) {
+    if(!pscloud_icon_png_size) {errno=0;return home_icon_failed("finding the built-in picture");}
+    int parent=open(apps,O_RDONLY|O_DIRECTORY);if(parent<0)return home_icon_failed("opening the applications folder");
+    int app=home_icon_directory(parent,HOME_ICON_ID);close(parent);if(app<0)return -1;
+    int sys=home_icon_directory(app,"sce_sys");close(app);if(sys<0)return -1;
+    int result=0,fd=openat(sys,"param.json",O_RDONLY|O_NOFOLLOW);
+    if(fd>=0) {
+        char old[4096];ssize_t n=read(fd,old,sizeof old-1);close(fd);
+        if(n>0) {old[n]=0;if(!strstr(old,"\"PSSaveCloud\""))result=1;}
+    }
+    /* The picture first: a param.json is only there once the folder is complete. */
+    if(!result&&(home_icon_file(sys,"icon0.png",pscloud_icon_png,pscloud_icon_png_size)||
+                 home_icon_file(sys,"param.json",home_icon_param,sizeof home_icon_param-1)))result=-1;
+    close(sys);return result;
+}
+/* Whether the system's application list (app.db, only ever read here) knows the title:
+ * 1 yes, 0 no, -1 unreadable. SQLite is built without thread safety, so the caller holds
+ * the operation lock. */
+static int home_registered(const char *database) {
+    sqlite3 *db=NULL;sqlite3_stmt *query=NULL;int found=-1;
+    if(sqlite3_open_v2(database,&db,SQLITE_OPEN_READONLY,NULL)==SQLITE_OK&&!sqlite3_busy_timeout(db,3000)&&
+       sqlite3_prepare_v2(db,"SELECT 1 FROM tbl_contentinfo WHERE titleId='" HOME_ICON_ID "'",-1,&query,NULL)==SQLITE_OK) {
+        int step=sqlite3_step(query);found=step==SQLITE_ROW?1:step==SQLITE_DONE?0:-1;
+    }
+    sqlite3_finalize(query);sqlite3_close(db);return found;
+}
+/* Copies a file unless the copy already exists: the first copy, made before PSSaveCloud
+ * changed anything, is the one worth keeping. 0 a copy is there, -1 it could not be made. */
+static int home_copy_once(const char *from,const char *to) {
+    struct stat st;if(!lstat(to,&st))return S_ISREG(st.st_mode)&&st.st_size>0?0:-1;
+    char part[1300];snprintf(part,sizeof part,"%.1200s.part",to);(void)unlink(part);
+    int in=open(from,O_RDONLY|O_NOFOLLOW);if(in<0)return -1;
+    int out=open(part,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+    long long copied=0;int bad=out<0||fstat(in,&st);
+    while(!bad) {
+        char block[16384];ssize_t n=read(in,block,sizeof block);
+        if(n<=0) {bad=n<0;break;}
+        for(ssize_t at=0;!bad&&at<n;) {ssize_t w=write(out,block+at,(size_t)(n-at));if(w<=0)bad=1;else at+=w;}
+        copied+=n;
+    }
+    if(!bad&&(copied!=(long long)st.st_size||!copied||fsync(out)))bad=1;
+    close(in);if(out>=0&&close(out))bad=1;
+    if(bad||rename(part,to)) {(void)unlink(part);return -1;}
+    return 0;
+}
+#ifndef PSCLOUD_HOST_TEST
+/* The tile and browser functions are looked up while running, never linked: the payload
+ * loader ends the whole program when a linked function is missing on this firmware, as
+ * sceAppInstUtilAppInstallTitleDir was on 12.40. Libraries stay loaded. */
+static void *home_function(const char *library,const char *name) {
+    void *handle=dlopen(library,RTLD_NOW|RTLD_GLOBAL);
+    if(!handle) {const char *why=dlerror();pscloud_log("WARN","Home screen tile: %s could not be loaded: %s",library,why?why:"unknown error");return NULL;}
+    void *found=dlsym(handle,name);
+    if(!found)pscloud_log("WARN","Home screen tile: %s is not available in %s",name,library);
+    return found;
+}
+/* Registers the tile the way ps5-web-file-manager does: sceAppInstUtilAppInstallTitleDir
+ * for this title alone, found by its NID (the hash of its name); where the firmware has no
+ * such function, as 12.40, sceAppInstUtilAppInstallAll, which makes the system go through
+ * /user/app. The system writes its own database; PSSaveCloud only reads it and keeps a copy
+ * from before the registration. */
+#define APP_INSTALL_TITLE_DIR_NID "Wudg3Xe3heE"
+#define APP_DATABASES "/system_data/priv/mms/"
+static int home_screen_listed(void) {
+    pthread_mutex_lock(&operation_mutex);
+    int listed=home_registered(APP_DATABASES "app.db");
+    pthread_mutex_unlock(&operation_mutex);
+    return listed;
+}
+static void home_screen_register(void) {
+    if(home_screen_listed()==1) {pscloud_log("INFO","Home screen tile is already registered (" HOME_ICON_ID ")");return;}
+    const char *library="libSceAppInstUtil.sprx";
+    (void)dlopen("libSceIpmi.sprx",RTLD_NOW|RTLD_GLOBAL); /* the samples link it too */
+    int (*initialize)(void)=(int (*)(void))home_function(library,"sceAppInstUtilInitialize");
+    if(!initialize) {pscloud_log("WARN","Home screen tile not registered on this firmware");return;}
+    int (*one)(const char *,const char *,void *)=NULL;int (*all)(void *)=NULL;uint32_t module=0;
+    if(!kernel_dynlib_handle(-1,library,&module))
+        one=(int (*)(const char *,const char *,void *))kernel_dynlib_resolve(-1,module,APP_INSTALL_TITLE_DIR_NID);
+    if(!one)all=(int (*)(void *))home_function(library,"sceAppInstUtilAppInstallAll");
+    if(!one&&!all) {pscloud_log("WARN","Home screen tile not registered on this firmware");return;}
+    char copy[1200];
+    snprintf(copy,sizeof copy,"%s/app.db.bak",root);
+    int bad=home_copy_once(APP_DATABASES "app.db",copy);
+    snprintf(copy,sizeof copy,"%s/appinfo.db.bak",root);
+    if(bad||home_copy_once(APP_DATABASES "appinfo.db",copy)) {pscloud_log("WARN","Home screen tile not registered: the application list could not be copied to %s first",root);return;}
+    int result=initialize();
+    if(result) {pscloud_log("WARN","Home screen tile: sceAppInstUtilInitialize failed: 0x%x",(unsigned)result);return;}
+    const char *used=one?"sceAppInstUtilAppInstallTitleDir":"sceAppInstUtilAppInstallAll";
+    result=one?one(HOME_ICON_ID,"/user/app/",NULL):all(NULL);
+    if(result) {pscloud_log("WARN","Home screen tile: %s failed: 0x%x",used,(unsigned)result);return;}
+    int listed=0;
+    for(int i=0;i<30&&!stopped;i++) { /* the system may add it a moment later */
+        listed=home_screen_listed();if(listed==1)break;
+        struct timespec pause={0,500000000L};nanosleep(&pause,NULL);
+    }
+    if(listed==1)pscloud_log("INFO","Home screen tile registered (" HOME_ICON_ID ", %s)",used);
+    else pscloud_log("WARN","Home screen tile: %s reported success, but " HOME_ICON_ID " is not in the application list",used);
+}
+static void home_screen_browser(void) {
+    int (*users)(void *)=(int (*)(void *))home_function("libSceUserService.sprx","sceUserServiceInitialize");
+    int (*launch)(const char *,void *)=(int (*)(const char *,void *))
+        home_function("libSceSystemService.sprx","sceSystemServiceLaunchWebBrowser");
+    if(!launch)return;
+    if(users)(void)users(NULL); /* fails harmlessly when already initialised */
+    int result=launch(HOME_ICON_URL,NULL);
+    if(result)pscloud_log("WARN","Home screen tile: the PS5 browser could not be opened: 0x%x",(unsigned)result);
+    else pscloud_log("INFO","Home screen tile: dashboard opened in the PS5 browser");
+}
+/* In its own thread so a slow system service never delays the dashboard. */
+static void *home_screen_main(void *unused) {
+    (void)unused;
+    int written=home_icon_write("/user/app");
+    if(written>0)pscloud_log("WARN","Home screen tile skipped: /user/app/" HOME_ICON_ID " belongs to another application");
+    else if(written<0)pscloud_log("WARN","Home screen tile files could not be written: %s: %s (%d)",home_icon_step,strerror(home_icon_error),home_icon_error);
+    else home_screen_register();
+    /* Open the dashboard on the console, unless turned off or a game may be running. */
+    char off[1100],game[16];snprintf(off,sizeof off,"%s/no-browser",root);
+    if(!access(off,F_OK))pscloud_log("INFO","Home screen tile: browser opening is turned off");
+    else if(running_game(game))pscloud_log("INFO","Home screen tile: browser not opened, a game may be running");
+    else home_screen_browser();
+    return NULL;
+}
+#endif
 int main(int argc,char **argv) {
     unsigned port=8082;
 #ifdef PSCLOUD_HOST_TEST
@@ -3073,6 +3280,22 @@ int main(int argc,char **argv) {
     pscloud_notify("PSSaveCloud dashboard ready on port %u - open in your browser",ntohs(address.sin_port));
     /* After a crash or PS5 restart, a marker left by an interrupted read of a save copy is cleared. */
     {int parent=pscloud_open_directory(root);if(parent>=0) {(void)pscloud_recover_copy_marker(parent);close(parent);}}
+#ifdef PSCLOUD_HOST_TEST
+    /* Tests name a folder that stands for /user/app. */
+    if(getenv("PSCLOUD_TEST_APP_DIR"))printf("PSCLOUD_HOME_ICON=%d\n",home_icon_write(getenv("PSCLOUD_TEST_APP_DIR")));
+    if(getenv("PSCLOUD_TEST_APP_DB")) {
+        char copy[1200];snprintf(copy,sizeof copy,"%s/app.db.bak",root);
+        printf("PSCLOUD_HOME_DB=%d %d\n",home_registered(getenv("PSCLOUD_TEST_APP_DB")),home_copy_once(getenv("PSCLOUD_TEST_APP_DB"),copy));
+    }
+    fflush(stdout);
+#else
+    {
+        pthread_t tile;pthread_attr_t attr;pthread_attr_init(&attr);pthread_attr_setstacksize(&attr,1024U*1024);
+        if(pthread_create(&tile,&attr,home_screen_main,NULL))pscloud_log("WARN","Home screen tile setup could not start");
+        else pthread_detach(tile);
+        pthread_attr_destroy(&attr);
+    }
+#endif
     {
         pthread_t watcher;pthread_attr_t attr;pthread_attr_init(&attr);pthread_attr_setstacksize(&attr,4U*1024*1024);
         pthread_mutex_lock(&clients_mutex);clients++;pthread_mutex_unlock(&clients_mutex);

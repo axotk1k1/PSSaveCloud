@@ -44,4 +44,5 @@ ps5/*.o
 build/
 dashboard-host.exe
 ps5/ca.h
+ps5/icon.h
 ps5/ca-home-bundle.crt

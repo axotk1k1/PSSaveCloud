@@ -14,6 +14,9 @@ import sys
 import urllib.parse
 import urllib.request
 import zipfile
+from pathlib import Path
+
+VERSION = (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--host',required=True)
@@ -51,7 +54,7 @@ def originals():
         hashes[name]=digest.hexdigest()
     ftp.quit();return hashes
 
-assert api('/api/state')['version']=='0.10.1'
+assert api('/api/state')['version']==VERSION
 automatic=api('/api/preferences')['auto_upload']
 chosen={'user':user,'title':title,'slot':'WholeGame'}
 query=urllib.parse.urlencode(chosen)

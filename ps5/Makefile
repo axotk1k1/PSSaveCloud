@@ -26,7 +26,7 @@ pscloud-share-game.elf: share-game.c backup.c common/sharing.c common/sharing.h 
 	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED $$($(CURL_CONFIG) --cflags) -I$(SQLITE_DIR) -o $@ share-game.c backup.c common/sharing.c common/slotcreate.c sqlite3.o common/mount.c common/restore.c common/zip.c common/log.c common/snapshot.c common/savemeta.c common/appmeta.c $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh
 pscloud-share.elf: share.c backup.c common/portable.c common/portable.h common/mount.c common/restore.c common/zip.c common/log.c common/snapshot.c common/savemeta.c
 	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED $$($(CURL_CONFIG) --cflags) -o $@ share.c backup.c common/portable.c common/mount.c common/restore.c common/zip.c common/log.c common/snapshot.c common/savemeta.c $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh
-ui.h: ui.html ../VERSION ../tools/embed_ui.py
+ui.h: ui.html ../VERSION ../tools/embed_ui.py assets/PSSaveCloud-128.png
 	python3 ../tools/embed_ui.py ui.html ui.h ../VERSION
 # The SDK's trusted certificate bundle, built into the dashboard for HTTPS (updates, cloud).
 CA_BUNDLE ?= $(firstword $(shell find $(PS5_PAYLOAD_SDK) -name ca-bundle.crt 2>/dev/null))
@@ -41,8 +41,10 @@ ca.h: ../tools/embed_file.py $(wildcard $(HOME_CA))
 	@test -n "$(CA_BUNDLE)" || { echo "The SDK's ca-bundle.crt was not found"; exit 1; }
 	@if [ -f "$(HOME_CA)" ]; then cat "$(CA_BUNDLE)" "$(HOME_CA)" > ca-home-bundle.crt; else cp "$(CA_BUNDLE)" ca-home-bundle.crt; fi
 	python3 ../tools/embed_file.py ca-home-bundle.crt ca.h pscloud_ca_bundle
-pscloud-dashboard.elf: dashboard.c ui.h ca.h backup.c download.c ../src/worker.c common/managed.c common/managed.h common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/appmeta.h common/bundle.c common/bundle.h common/savemeta.c common/savemeta.h common/transfer.h common/sharing.c common/sharing.h common/slotcreate.c common/slotcreate.h sqlite3.o common/livemem.c common/livemem.h
-	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED -DPSCLOUD_DOWNLOAD_EMBEDDED -DPSCLOUD_EMBEDDED $(HOME_DEFS) $$($(CURL_CONFIG) --cflags) -I$(SQLITE_DIR) -o $@ dashboard.c backup.c download.c ../src/worker.c common/managed.c common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/bundle.c common/savemeta.c common/sharing.c common/livemem.c common/slotcreate.c sqlite3.o $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh -lSceSystemService -lpthread
+icon.h: ../tools/embed_file.py assets/PSSaveCloud.png
+	python3 ../tools/embed_file.py assets/PSSaveCloud.png icon.h pscloud_icon_png
+pscloud-dashboard.elf: dashboard.c ui.h ca.h icon.h backup.c download.c ../src/worker.c common/managed.c common/managed.h common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/appmeta.h common/bundle.c common/bundle.h common/savemeta.c common/savemeta.h common/transfer.h common/sharing.c common/sharing.h common/slotcreate.c common/slotcreate.h sqlite3.o common/livemem.c common/livemem.h
+	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED -DPSCLOUD_DOWNLOAD_EMBEDDED -DPSCLOUD_EMBEDDED $(HOME_DEFS) $$($(CURL_CONFIG) --cflags) -I$(SQLITE_DIR) -o $@ dashboard.c backup.c download.c ../src/worker.c common/managed.c common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/bundle.c common/savemeta.c common/sharing.c common/livemem.c common/slotcreate.c sqlite3.o $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh -lSceSystemService -lpthread -ldl
 # Test only: makes and reopens a new save container inside /data/pscloud/create-test.
 createtest: pscloud-create-test.elf
 pscloud-create-test.elf: create-test.c common/mount.c common/mount.h common/log.c common/appmeta.c common/appmeta.h common/restore.c common/zip.c common/snapshot.c
@@ -70,4 +72,4 @@ pscloud-restore.elf: restore.c common/restore.c common/zip.c common/log.c common
 deploy: pscloud-probe.elf
 	$(PS5_DEPLOY) -h $(PS5_HOST) -p 9021 $<
 clean:
-	rm -f pscloud-probe.elf pscloud-export.elf pscloud-ps.elf pscloud-upload.elf pscloud-download.elf pscloud-restore.elf pscloud-backup.elf pscloud-dashboard.elf pscloud-create-test.elf pscloud-write-test.elf pscloud-memdump.elf pscloud-vmmap.elf sqlite3.o ui.h
+	rm -f pscloud-probe.elf pscloud-export.elf pscloud-ps.elf pscloud-upload.elf pscloud-download.elf pscloud-restore.elf pscloud-backup.elf pscloud-dashboard.elf pscloud-create-test.elf pscloud-write-test.elf pscloud-memdump.elf pscloud-vmmap.elf sqlite3.o ui.h icon.h

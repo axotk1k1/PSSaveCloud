@@ -9,6 +9,9 @@ import statistics
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+VERSION = (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 
 
 def main():
@@ -34,7 +37,7 @@ def main():
     _,elapsed=get('/')
     state=json.loads(get('/api/state')[0])
     print('Version:',state['version'],'page seconds:',elapsed,flush=True)
-    if state['version'] not in ('0.11.1','0.11.2','0.11.3'):raise RuntimeError('Unexpected payload version')
+    if state['version']!=VERSION:raise RuntimeError('Unexpected payload version')
     print('Cloud configured:',state['configured'],flush=True)
     timings=[get('/api/health')[1] for _ in range(3)]
     print('Health median/max seconds:',round(statistics.median(timings),3),max(timings),flush=True)
@@ -54,10 +57,9 @@ def main():
             print('Health during cloud listing:',elapsed,json.loads(data),flush=True)
             _,elapsed=get('/')
             print('Page during cloud listing seconds:',elapsed,flush=True)
-            if state['version']=='0.11.3':
-                for path in ('/api/state','/api/preferences','/api/log'):
-                    _,elapsed=get(path)
-                    print('Read-only',path,'seconds:',elapsed,flush=True)
+            for path in ('/api/state','/api/preferences','/api/log'):
+                _,elapsed=get(path)
+                print('Read-only',path,'seconds:',elapsed,flush=True)
             try:
                 data,elapsed=listing.result(timeout=95)
                 result=json.loads(data)

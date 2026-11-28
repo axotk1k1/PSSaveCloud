@@ -3,6 +3,76 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.0.0 — version badge and check for new releases (home build)
+
+- The version is now **1.0.0**. It is shown beside the logo, and `/api/state` reports it.
+- New: the dashboard checks [axotk1k1/PSSaveCloud](https://github.com/axotk1k1/PSSaveCloud/releases)
+  for a newer release. The **browser** asks GitHub (at most every six hours, one hour after a
+  failure, 8 s timeout); the console makes no such request. A newer version shows a banner with
+  the first lines of its notes and a link to the release page; **Cloud settings → About and
+  updates** has **Check for updates**. Offline, no releases (404) or up to date show nothing on
+  the main screen. Nothing is downloaded or installed. The page's security policy now allows
+  connections to `https://api.github.com`.
+- The live console scripts in `tools/` compare with `VERSION` instead of old fixed versions.
+
+## Version 0.34.44 — new dashboard design, English and Russian (beta, home build)
+
+- New look: dark blue theme, sidebar with the app icon, a page header, game cards in two
+  columns with cover, badge, number of slots and time of the last save, filters **All Games**,
+  **Installed** and **Cloud Only**, and a **•••** menu (Back up now, Upload to cloud, Open game
+  details). Backup All, Refresh and Upload queued (shown when something waits) are in the header.
+- English and Russian, switched with the flag button without reloading. Names from games and
+  files and the lines of the console log are not translated. The stop button and its dialog,
+  Russian only before, now follow the language.
+- `/api/games` also reports each save's time (`modified`) and whether this PS5 keeps a backup of
+  the game (`backup`). **Cloud Only** means: the game is not installed and a backup of it is kept
+  on this PS5. Games with no save data on the console are not listed.
+- Tested on the PC (headless browser with demo data, host tests).
+- Seen on the 12.40 console, opened from a PC browser: the new page loads, games show their
+  save time, the Installed and Cloud Only filters work, Russian switches on. Not checked in the
+  PS5 browser; no backup, upload or restore was started from the new page on the console.
+
+## Version 0.34.43 — home-screen tile registers on 12.40 (beta, home build)
+
+- The tile is now a web application like the other web tiles on the console
+  (`applicationCategoryType` 65536). Registration follows
+  [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager):
+  `sceAppInstUtilAppInstallTitleDir` found by its NID, otherwise
+  `sceAppInstUtilAppInstallAll`. Functions are still looked up while running.
+- It is registered only while the system's application list does not have it. Before that,
+  `app.db` and `appinfo.db` are copied to `/data/pscloud/*.bak` (the first copy is kept);
+  without the copy nothing is registered. PSSaveCloud itself never writes those databases.
+- Fixed: an existing tile folder was not updated on the console.
+- Seen on the 12.40 console: no function for the NID, registration through
+  `sceAppInstUtilAppInstallAll` succeeded, `PSSC00001` is in `app.db` under Media with the
+  dashboard address; the next start reports it as already registered. `AppInstallAll` goes
+  through all applications: other entries kept their names, paths and addresses, but got new
+  time stamps and sort numbers, and seven games' menu sound now points into
+  `/user/app/<id>/sce_sys`. How the tile looks and opens on screen was not checked.
+
+## Version 0.34.42 — starts again on 12.40, cropped icon (beta, home build)
+
+- Fixed: 0.34.41 did not start on 12.40. The payload loader ended it with
+  `Unable to resolve 'sceAppInstUtilAppInstallTitleDir'`. The tile and browser functions are
+  now looked up while running, so a missing one only writes a warning to the log.
+- The icon is cropped to the artwork's rounded square; the dark field around it is gone.
+- Seen on the 12.40 console: the dashboard starts and answers `/api/state`; the tile files are
+  written; **the tile is not registered**, because `sceAppInstUtilAppInstallTitleDir` is not
+  available in `libSceAppInstUtil.sprx`; the call that opens the PS5 browser reports success
+  and a browser process starts. Whether the page is shown on screen was not checked.
+
+## Version 0.34.41 — home-screen tile and app icon (beta, home build)
+
+- New app icon: `PSSaveCloud.png`, 512×512 with transparent rounded corners, made from
+  `PSSaveCloud.jpg` by `tools/make_icon.py` (needs Pillow).
+- At start PSSaveCloud writes `/user/app/PSSC00001/sce_sys` (`param.json` pointing at
+  `http://127.0.0.1:8082`, and `icon0.png`) and registers the title with the system. A folder
+  with that ID that belongs to another application is left alone.
+- At start it also opens the dashboard in the PS5 browser, unless a game is running (or running
+  games cannot be detected). An empty file `/data/pscloud/no-browser` turns this off.
+- Tested on the host only (the tile files). Whether the tile appears and opens the page, and
+  whether the browser opens, is not confirmed on a console.
+
 ## Version 0.34.40 — new name: PSSaveCloud (home build)
 
 - The app is now called **PSSaveCloud** in the page, its messages and the README. Folders

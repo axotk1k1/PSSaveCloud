@@ -3,6 +3,9 @@ import http.cookiejar
 import json
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+VERSION = (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 
 BASE = 'http://192.168.0.193:8082'
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
@@ -19,7 +22,7 @@ def values(prefs):
 
 client.open(BASE+'/', timeout=10).close()
 state = call('/api/state')
-assert state['version'] == '0.9.0', state['version']
+assert state['version'] == VERSION, state['version']
 original = call('/api/preferences')
 try:
     changed = values(original)

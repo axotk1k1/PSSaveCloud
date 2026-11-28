@@ -33,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlsplit(self.path).path
         if path=='/':
-            html=(ROOT/'ps5/ui.html').read_text(encoding='utf-8').replace('__VERSION__',(ROOT/'VERSION').read_text(encoding='utf-8').strip())
+            html=(ROOT/'ps5/ui.html').read_text(encoding='utf-8').replace('__VERSION__',(ROOT/'VERSION').read_text(encoding='utf-8').strip()).replace('__ICON__','data:image/png;base64,'+__import__('base64').b64encode((ROOT/'ps5/assets/PSSaveCloud-128.png').read_bytes()).decode())
             if not DEMO:html=html.replace('<header class="topbar">','<div class="info" style="margin:0 0 22px;color:#d6caff">Design preview · PS5 offline. Sample versions only; no actions affect your saves or cloud account.</div><header class="topbar">')
             shot=dict(p.split('=',1) for p in urlsplit(self.path).query.split('&') if '=' in p).get('shot','')
             if DEMO and shot:  # open the page to capture, then stay still
@@ -88,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/users':self.send({'users':[{'user':'00000001','name':'Alex'},{'user':'00000002','name':'Sam'}]});return True
         if path=='/api/games':
             slots=[('slot-1','Chapter 4 · The Sunken Gate','12h 40m'),('slot-2','Chapter 2 · Into the Wilds','5h 12m'),('settings','Settings','')]
-            self.send({'games':[{'user':'00000001','title':t,'slot':sl,'name':n,'supported':True,'installed':i!=7,'label':lab,'sub':'','detail':det,'icon':'/api/icon?title='+t}
+            self.send({'games':[{'user':'00000001','title':t,'slot':sl,'name':n,'supported':True,'installed':i<6,'backup':i!=7,'modified':1791700000-i*86400,'label':lab,'sub':'','detail':det,'icon':'/api/icon?title='+t}
                                 for i,(t,n,_) in enumerate(DEMO_GAMES) for sl,lab,det in (slots if i==0 else [('replay%d'%k,'Replay %d'%k,'Ranked match') for k in range(1,41)] if i==2 else slots[:1])]});return True
         if path=='/api/running':self.send({'known':True,'running':True,'title':'PPSA90002','name':'Neon Drift','icon':'/api/icon?title=PPSA90002','backup_on_close':True});return True
         if path=='/api/sync-status':self.send({'state':'cloud_newer','local_time':1791700000,'base':0,'cloud':{'file':'x','user':'00000009','name':'Alex','created':1791720000,'sha256':'','source':'network','peer':'192.168.0.198:8082','firmware':'7.00'},'links':1,'other_found':True,'peers':1,'has_cloud':True});return True
