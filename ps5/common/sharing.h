@@ -1,0 +1,33 @@
+#ifndef PSCLOUD_SHARING_H
+#define PSCLOUD_SHARING_H
+#include <stddef.h>
+#define PSCLOUD_SHARE_LIMIT (512U*1024U*1024U)
+/* Optional behavior; NULL means the strict defaults (all slots, exact version,
+ * every package slot must exist on the receiver). */
+struct pscloud_share_options {
+    const char *only;   /* export: comma-separated slot names, NULL/empty = all */
+    int allow_version;  /* check/restore: accept a package from an older or unknown game version */
+    int skip_missing;   /* check/restore: skip package slots the receiver profile does not have */
+    int create_missing; /* restore: create package slots the profile lacks (check: they are skipped) */
+    int not_installed;  /* check/restore: the game is not installed here; write without a version check */
+    const char *into;   /* check/restore: "SOURCE=TARGET,..." puts a package slot into an existing slot with another name */
+    const char *from_title; /* check/restore: the package is another title's save (another region of
+                             * the same game). Only the "into" pairs are written, into slots that
+                             * exist here, after the keystone and file names are found to match. */
+    int live;           /* export only: the game may be running; a copy of each save file is read */
+    const char *system_root; /* "" on the PS5; tests point it at a folder (save list database) */
+};
+/* Generic decrypted, multi-slot format; distinct from same-console backups.
+ * mode: 0 export, 1 staged check, 2 explicitly confirmed live restore.
+ * Export of a game that is not installed records GAME_VERSION=unknown.
+ * Caller must establish game closure and require confirmation for mode 2. */
+int pscloud_share_game(const char *home,const char *root,const char *appmeta,
+                      const char *user,const char *title,int mode,
+                      const unsigned char *archive,size_t size,
+                      const struct pscloud_share_options *options,
+                      char published[128],char checksum[65]);
+int pscloud_share_validate(const unsigned char *archive,size_t size,const char *title);
+/* Reason for the last refusal (empty when none was recorded). */
+const char *pscloud_share_error(void);
+int pscloud_firmware_valid(unsigned fw);
+#endif
