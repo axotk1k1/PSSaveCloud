@@ -21,6 +21,8 @@ The current overview is in [README.md](README.md).
   headless browser, the Linux script with rclone 1.76 including an upload over HTTP. **Not
   tested:** the Windows script, macOS, a real Yandex Disk account, a `.local` name on the PS5,
   and an upload from a console to a computer over HTTP.
+- Seen on the 12.40 console with the built-in cloud, from a PC browser: starts as 1.1.0, the
+  saved settings are unchanged, **Check connection** succeeds over HTTPS.
 
 ## Version 1.0.0 — version badge and check for new releases (home build)
 
