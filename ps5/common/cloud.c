@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "cloud.h"
+#include "cloudurl.h"
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -31,7 +32,6 @@ int pscloud_configure(const char *path, struct settings *s) {
     }
     if(ferror(f)) failed=1;
     fclose(f);
-    return failed || seen!=31 || strncmp(s->url,"https://",8) ||
-        strchr(s->url,'?') || strchr(s->url,'#') || s->ca[0]!='/' ||
+    return failed || seen!=31 || pscloud_url_check(s->url)!=1 || s->ca[0]!='/' ||
         (strcmp(s->mode,"once") && strcmp(s->mode,"watch")) ? -1 : 0;
 }

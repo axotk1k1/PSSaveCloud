@@ -33,7 +33,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlsplit(self.path).path
         if path=='/':
-            html=(ROOT/'ps5/ui.html').read_text(encoding='utf-8').replace('__VERSION__',(ROOT/'VERSION').read_text(encoding='utf-8').strip()).replace('__ICON__','data:image/png;base64,'+__import__('base64').b64encode((ROOT/'ps5/assets/PSSaveCloud-128.png').read_bytes()).decode())
+            sys.path.insert(0,str(ROOT/'tools'));import embed_ui
+            html=embed_ui.render(ROOT/'ps5/ui.html',(ROOT/'VERSION').read_text(encoding='utf-8').strip())
             if not DEMO:html=html.replace('<header class="topbar">','<div class="info" style="margin:0 0 22px;color:#d6caff">Design preview · PS5 offline. Sample versions only; no actions affect your saves or cloud account.</div><header class="topbar">')
             shot=dict(p.split('=',1) for p in urlsplit(self.path).query.split('&') if '=' in p).get('shot','')
             if DEMO and shot:  # open the page to capture, then stay still
@@ -44,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
         if DEMO and self.demo(path):return
         if path=='/api/state':
             self.send({'version':(ROOT/'VERSION').read_text().strip(),'firmware':'11.40','firmware_tested':True,'pid':42,'configured':True,'connected':True,
-                       'url':'https://your-nextcloud.example/remote.php/dav/files/you/PS5Backups','username':'Your Nextcloud account'})
+                       'url':'https://your-nextcloud.example/remote.php/dav/files/you/PS5Backups','username':'Your Nextcloud account','builtin_cloud':'--builtin' in sys.argv})
         elif path=='/api/preferences':
             self.send({'auto_upload':True,'activity_refresh':True,'game_close_available':True,'game_close_backup':False,'sharing_available':True,'compact_backups':True,'compact_required':False})
         elif path.startswith('/docs/') and '..' not in path and (ROOT/path.lstrip('/')).is_file():

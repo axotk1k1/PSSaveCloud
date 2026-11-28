@@ -1,0 +1,3 @@
+# cmd.exe needs CRLF line ends, kept in the repository as they are; the shell script needs LF.
+pc-server/*.bat -text
+pc-server/*.sh text eol=lf

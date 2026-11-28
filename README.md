@@ -14,9 +14,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.0-8b7bff?logo=github&logoColor=white" alt="Version 1.0.0"/>
+  <img src="https://img.shields.io/badge/Version-1.1.0-8b7bff?logo=github&logoColor=white" alt="Version 1.1.0"/>
   <img src="https://img.shields.io/badge/PS5-jailbroken%201.00--13.60-4fc3ff?logo=playstation&logoColor=white" alt="For jailbroken PS5"/>
-  <img src="https://img.shields.io/badge/WebDAV-HTTPS%20%2B%20AES--256-34d399" alt="HTTPS WebDAV + AES-256"/>
+  <img src="https://img.shields.io/badge/WebDAV-AES--256-34d399" alt="WebDAV + AES-256"/>
 </p>
 
 ---
@@ -28,7 +28,7 @@
 **PSSaveCloud** runs as a single ELF payload on an already-jailbroken PS5 and serves its whole
 interface over your home network. Forked from
 [bc160201983/ps5-cloud-save](https://github.com/bc160201983/ps5-cloud-save) (base `0.34.28`) and
-adapted for a dedicated self-hosted HTTPS WebDAV server with no external cloud or Google Drive.
+adapted for your own WebDAV storage (your computer, a NAS, Nextcloud or Yandex Disk) with no Google Drive.
 The console never updates itself; the dashboard in your browser only checks GitHub for a newer release.
 
 There is nothing to install on your PC or phone. Build or send `pscloud-dashboard.elf` to the
@@ -38,7 +38,7 @@ a desktop, tablet or phone.
 PSSaveCloud brings together everything you need to keep your progress safe:
 
 - Back up every game's saves, automatically when you close a game or every night;
-- Keep versions in your own private HTTPS WebDAV server (rclone, Nextcloud, NAS, etc.), optionally encrypted (AES-256);
+- Keep versions on your computer, your own WebDAV server (rclone, Nextcloud, NAS) or Yandex Disk, optionally encrypted (AES-256);
 - **Sync between two PS5s**, over your home network or through your WebDAV cloud;
 - Share a save with another PS5 across firmware versions or game regions;
 - Copy saves to an exFAT USB drive and restore them back;
@@ -59,12 +59,40 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 
 ---
 
+### 💾 Keep your saves on your PC or Yandex Disk in 2 minutes
+
+This is for a **public build** (built without a password). A build with a built-in server only shows that server.
+
+```mermaid
+flowchart LR
+    PS5["🎮 PS5<br/>PSSaveCloud"] -- "http:// on your home Wi-Fi/LAN" --> PC["💻 Your PC<br/>pc-server script → folder PS5_Saves"]
+    PS5 -- "https:// over the internet" --> YA["☁️ Yandex Disk<br/>folder PS5Backups"]
+    PHONE["📱 Browser<br/>http://PS5-IP:8082"] -. "set up once" .-> PS5
+```
+
+**💻 My computer**
+
+1. Open `http://<PS5-IP>:8082` on the computer, go to **Cloud settings → My computer** and press **Download the script for Windows** (or **Linux or macOS**). The password on the page is already inside it. The same scripts are in [`pc-server/`](pc-server/).
+2. Run it: double-click the `.bat` on Windows, or `sh pssavecloud-start-linux-mac.sh`. Press Enter to keep the offered folder. It needs [rclone](https://rclone.org/downloads/); on Windows the script offers to download the official portable one. If the firewall asks, allow **private networks**.
+3. Replace the example IP address on the page with the one the script window shows, then press **Save and check**.
+
+Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: use it only on a home network you trust. Give your computer a fixed IP address in the router so it does not change.
+
+**☁️ Yandex Disk**
+
+1. Create an **app password** for WebDAV (files) at [id.yandex.ru/security/app-passwords](https://id.yandex.ru/security/app-passwords). Your mail password will not work.
+2. **Cloud settings → Yandex Disk**: enter your login and the app password, press **Save and check**.
+
+**⚙️ Other WebDAV (Nextcloud, NAS)**: enter the folder address (`https://…`, or `http://…` on your home network), login and password.
+
+---
+
 ### ✨ Features
 
 - **New-release notice.** The version is shown beside the logo. Your browser checks [GitHub releases](https://github.com/axotk1k1/PSSaveCloud/releases) every few hours and shows a banner when a newer one is published; **Check for updates** is in Cloud settings. Nothing is downloaded or installed.
 - **English and Russian dashboard.** Game cards with covers, slot counts and the time of the last save; filters for all, installed and cloud-only games (not installed, with a backup kept on the PS5); quick actions behind **•••**. Switch the language with the flag button; the choice is remembered in the browser.
 - **Home-screen tile and browser** *(beta)*. PSSaveCloud registers a **PSSaveCloud** tile (`PSSC00001`) under **Media** that opens the dashboard, and at start opens it in the PS5 browser when no game is running (create `/data/pscloud/no-browser` to turn that off). The payload must be running for the page to load. Copies of the system application databases are kept in `/data/pscloud/` from before the registration.
-- **Private self-hosted WebDAV build.** Server URL, user, password and optional custom CA certificate (`home-ca.pem`) are compiled into `pscloud-dashboard.elf`. External cloud provider pickers, Google Drive and GitHub self-update are removed so the payload talks only to your own network/server.
+- **Your cloud, two ways.** Build with `HOME_PASS` and the server, login, password and optional `home-ca.pem` are compiled in. Build without it (`--public`) and set up your computer, Yandex Disk or any WebDAV on the Cloud settings page. Plain `http://` is accepted only on your home network. There is no Google Drive and no self-update.
 - **Back up when you close a game.** PSSaveCloud notices when a game has really closed (not just between autosaves) and backs it up, with a notification on the PS5. The per-game switch is remembered in browser `localStorage`.
 - **Back up all games** in one go, or **every night** at the hour you choose. Unchanged saves are skipped.
 - **Readable save names.** Slots show the PS5's own labels, like `"Slot 1 [Auto] A Debt Repaid"`, with each slot's picture.
@@ -88,9 +116,13 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 #### Prerequisites
 - Jailbroken PS5 (firmware 1.00–13.60 supported by [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk)) with an ELF loader on port `9021`
 - Linux build environment with `clang-18`, `lld-18`, `python3`, `curl`, `unzip`, and the PS5 Payload SDK (with curl/OpenSSL libraries) at `/opt/ps5-payload-sdk` (`PS5_PAYLOAD_SDK`)
-- An HTTPS WebDAV server (e.g. `rclone serve webdav`, Nextcloud, Synology/QNAP NAS)
+- Somewhere to keep saves: your computer (see above), Yandex Disk, or a WebDAV server (`rclone serve webdav`, Nextcloud, Synology/QNAP NAS)
 
 #### Build `pscloud-dashboard.elf`
+
+**Public build (no password inside, set the cloud up in the browser):** run `scripts/build-home.sh --public`, then continue at step 4. This ELF may be shared.
+
+**Build with your server inside:**
 1. Create `home.env` (git-ignored) or export environment variables:
    ```bash
    export HOME_URL="https://your-server.local:8091/PS5Backups"
@@ -144,6 +176,7 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 | **Home build on a 12.40 console** | Dashboard starts; game-close backup; manual backup and upload of one game to a home WebDAV server; moving a save from `PPSA08332` into an existing save of `PPSA08329` loaded in *God of War Ragnarök* (`0.34.34`); moving several saves into slots created by the game loaded with the right progress |
 | **Known issues / Does not work** | Saves created by copying (`0.34.37`) did not appear in *God of War Ragnarök* on 12.40; file permissions cause was identified and fixed in `0.34.39` (not yet confirmed in-game). Creating fresh save containers on 12.40 and 13.60 makes a smaller container than requested (refused on `0.34.35`; since `0.34.37` cross-region move copies an existing slot instead, untested on console; sharing does not create slots on 12.40/13.60) |
 | **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Stop process** |
+| **`1.1.0` cloud setup, tested on the PC only** | Public and built-in builds against a test WebDAV server; address rule for `http://`; Cloud settings page; Linux script with rclone, including an upload over HTTP. **Not tested:** Windows script, macOS, real Yandex Disk, `.local` names on the PS5, upload from a console to a computer over HTTP |
 | **`1.0.0` on a 12.40 console, from a PC browser** | Starts; `/api/state` reports `1.0.0`; version badge shown; the check of GitHub releases answers "no releases yet" and shows no banner. A real new-release notice has not been seen (no release is published); comparison, caching, offline cases and the banner are covered by PC tests. Not checked in the PS5 browser |
 | **Home build `0.34.44` on a 12.40 console, from a PC browser** | New page loads; game cards with save time; Installed and Cloud Only filters; Russian. Card menu and translation of the other pages tested on the PC only. Not checked in the PS5 browser; no backup, upload or restore started from the new page |
 | **Home build `0.34.43` on a 12.40 console** | Dashboard starts and answers `/api/state`; the home-screen tile is registered (`sceAppInstUtilAppInstallAll`) and listed in `app.db` under Media; not registered again on the next start; the call opening the PS5 browser reports success |
@@ -159,7 +192,7 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 
 - Everything PSSaveCloud stores on the PS5 lives in `/data/pscloud/` (see [docs/where-files-live.md](docs/where-files-live.md)). Original saves in `/user/home/<profile>/` are only modified on explicit Restore/Replace when the game is closed, with a rollback copy preserved first.
 - The dashboard on port `8082` has **no login password** — never expose ports `8082` or `8083` to the internet.
-- Cloud transfers require **HTTPS** with TLS certificate verification enabled.
+- Cloud transfers use **HTTPS** with TLS certificate verification. Plain HTTP is allowed only to a private address or `.local` name on your home network, where the password and saves travel unencrypted (optional AES-256 encryption protects the backups). Anyone who can open the dashboard can change where backups go in a build without a built-in server.
 
 ---
 
@@ -170,7 +203,7 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 **PSSaveCloud** — это автономный ELF-payload для взломанной PS5 (jailbreak), который поднимает
 удобный веб-интерфейс в вашей домашней сети. Проект является форком
 [bc160201983/ps5-cloud-save](https://github.com/bc160201983/ps5-cloud-save) (на базе `0.34.28`),
-адаптированным под работу с **собственным приватным HTTPS WebDAV-сервером** — без сторонних облаков
+адаптированным под работу с **вашим собственным WebDAV-хранилищем** (ПК, NAS, Nextcloud или Яндекс.Диск) — без
 и Google Drive. Консоль сама не обновляется: панель в вашем браузере только проверяет на GitHub, вышла ли новая версия.
 
 На ПК или телефон ничего устанавливать не нужно: соберите и отправьте `pscloud-dashboard.elf` на
@@ -183,7 +216,7 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 - **Интерфейс на английском и русском**: карточки игр с обложками, числом слотов и временем последнего сохранения; фильтры «Все игры», «Установленные», «Только в облаке» (игра не установлена, но бэкап есть на PS5); быстрые действия в меню **•••**. Язык переключается кнопкой с флагом;
 - Ярлык **PSSaveCloud** (`PSSC00001`) в разделе **Мультимедиа** и открытие панели в браузере PS5 при запуске, если не запущена игра (отключается файлом `/data/pscloud/no-browser`). Чтобы страница открылась, payload должен быть запущен. Перед регистрацией копии системных баз приложений сохраняются в `/data/pscloud/`;
 - Автоматическое резервное копирование при закрытии игры или каждую ночь по расписанию;
-- Хранение версий на вашем собственном HTTPS WebDAV-сервере (`rclone`, Nextcloud, NAS и др.) с опциональным шифрованием AES-256;
+- Хранение версий на своём ПК, своём WebDAV-сервере (`rclone`, Nextcloud, NAS) или Яндекс.Диске с опциональным шифрованием AES-256;
 - **Синхронизация между двумя PS5** — напрямую по локальной сети или через ваше облако;
 - Перенос сохранений между консолями, прошивками и регионами одной игры;
 - Копирование резервных копий на exFAT USB-накопитель и восстановление с него;
@@ -191,9 +224,37 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 
 ---
 
+### 💾 Сохранения на свой ПК или Яндекс.Диск за 2 минуты
+
+Это для **публичной сборки** (собранной без пароля). Сборка со встроенным сервером только показывает его.
+
+```mermaid
+flowchart LR
+    PS5["🎮 PS5<br/>PSSaveCloud"] -- "http:// по домашней Wi-Fi/LAN" --> PC["💻 Ваш ПК<br/>скрипт pc-server → папка PS5_Saves"]
+    PS5 -- "https:// через интернет" --> YA["☁️ Яндекс.Диск<br/>папка PS5Backups"]
+    PHONE["📱 Браузер<br/>http://IP-PS5:8082"] -. "настроить один раз" .-> PS5
+```
+
+**💻 Мой ПК**
+
+1. Откройте на ПК `http://<IP-PS5>:8082`, зайдите в **Настройки облака → Мой ПК** и нажмите **Скачать скрипт для Windows** (или **для Linux или macOS**). Пароль со страницы уже внутри. Те же скрипты лежат в [`pc-server/`](pc-server/).
+2. Запустите: двойной щелчок по `.bat` в Windows или `sh pssavecloud-start-linux-mac.sh`. Нажмите Enter, чтобы оставить предложенную папку. Нужен [rclone](https://rclone.org/downloads/); в Windows скрипт сам предложит скачать официальную portable-версию. Если спросит брандмауэр, разрешите **частные сети**. Сообщения скрипта — на английском.
+3. Замените на странице пример IP-адреса на тот, что показан в окне скрипта, и нажмите **Сохранить и проверить**.
+
+Пока PS5 выгружает сохранения, окно скрипта должно быть открыто. Обычный HTTP не шифруется: используйте его только в доверенной домашней сети. Закрепите за ПК постоянный IP в роутере, чтобы он не менялся.
+
+**☁️ Яндекс.Диск**
+
+1. Создайте **пароль приложения** для WebDAV (файлы) на [id.yandex.ru/security/app-passwords](https://id.yandex.ru/security/app-passwords). Пароль от почты не подойдёт.
+2. **Настройки облака → Яндекс.Диск**: введите логин и пароль приложения, нажмите **Сохранить и проверить**.
+
+**⚙️ Свой WebDAV (Nextcloud, NAS)**: адрес папки (`https://…` или `http://…` в домашней сети), логин и пароль.
+
+---
+
 ### ✨ Возможности
 
-- **Приватный WebDAV без лишних запросов.** Адрес сервера, логин, пароль и (опционально) собственный CA-сертификат (`home-ca.pem`) вшиваются при сборке `pscloud-dashboard.elf`. Выбор сторонних облаков, Google Drive и самообновление через GitHub удалены — payload общается только с вашей локальной сетью и сервером.
+- **Своё облако двумя способами.** При сборке с `HOME_PASS` адрес, логин, пароль и (опционально) `home-ca.pem` вшиваются в ELF. При сборке без пароля (`--public`) ваш ПК, Яндекс.Диск или любой WebDAV настраиваются на странице настроек облака. Обычный `http://` принимается только в домашней сети. Google Drive и самообновления нет.
 - **Бэкап при закрытии игры.** PSSaveCloud отслеживает реальное закрытие игры (не путая его с автосохранениями), делает копию и показывает уведомление на экране PS5. Переключатель для каждой игры запоминается в `localStorage` браузера.
 - **Массовый и ночной бэкап.** Резервное копирование всех игр одной кнопкой или автоматически ночью в выбранный час. Неизменённые сохранения пропускаются.
 - **Понятные названия слотов.** Отображаются системные названия PS5 (например, `"Slot 1 [Auto] A Debt Repaid"`) и обложки/иконки слотов.
@@ -212,9 +273,13 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 #### Что понадобится
 - Взломанная PS5 (прошивки 1.00–13.60, поддерживаемые [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk)) с запущенным ELF-загрузчиком на порту `9021`
 - Linux-окружение для сборки: `clang-18`, `lld-18`, `python3`, `curl`, `unzip` и установленный PS5 Payload SDK (с библиотеками curl/OpenSSL) в `/opt/ps5-payload-sdk` (`PS5_PAYLOAD_SDK`)
-- HTTPS WebDAV-сервер (например, `rclone serve webdav`, Nextcloud или NAS)
+- Место для сохранений: ваш ПК (см. выше), Яндекс.Диск или WebDAV-сервер (`rclone serve webdav`, Nextcloud, NAS)
 
 #### Сборка `pscloud-dashboard.elf`
+
+**Публичная сборка (без пароля внутри, облако настраивается в браузере):** выполните `scripts/build-home.sh --public` и переходите к шагу 4. Такой ELF можно передавать другим.
+
+**Сборка со своим сервером внутри:**
 1. Создайте файл `home.env` (добавлен в `.gitignore`) или задайте переменные окружения:
    ```bash
    export HOME_URL="https://your-server.local:8091/PS5Backups"
@@ -260,6 +325,7 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 | **Home build на консоли 12.40** | Запуск панели; бэкап при закрытии игры; ручной бэкап и выгрузка игры на домашний WebDAV-сервер; перенос сохранения из `PPSA08332` в существующий слот `PPSA08329` с загрузкой в *God of War Ragnarök* (`0.34.34`); перенос нескольких сейвов в слоты, созданные игрой |
 | **Известные ограничения / Не работает** | Созданные копированием сейвы (`0.34.37`) не отображались в *God of War Ragnarök* на 12.40; причина (права доступа к файлам) найдена и исправлена в `0.34.39` (проверка в игре ожидается). На 12.40 и 13.60 создание новых контейнеров даёт меньший размер; в `0.34.37` межрегиональный перенос копирует существующий слот (не проверено на консоли), а обычный Share новые слоты там не создаёт |
 | **Home build `0.34.40` (только ПК-тесты)** | Бэкап слота без игровых файлов; перенос между регионами для других игр; создание недостающих слотов (включая копирование на 12.40); новый экран выбора сохранений; остановка через **Завершить процесс** |
+| **Настройка облака `1.1.0` (только ПК-тесты)** | Публичная и встроенная сборки с тестовым WebDAV-сервером; правило для `http://`; страница настроек облака; Linux-скрипт с rclone, включая выгрузку по HTTP. **Не проверено:** скрипт Windows, macOS, настоящий Яндекс.Диск, имена `.local` на PS5, выгрузка с консоли на ПК по HTTP |
 | **`1.0.0` на консоли 12.40, из браузера ПК** | Запускается; `/api/state` сообщает `1.0.0`; значок версии виден; проверка релизов GitHub отвечает, что релизов нет, баннер не показывается. Настоящее уведомление о новой версии не наблюдалось (релизов нет); сравнение версий, кэш, отсутствие сети и баннер покрыты ПК-тестами. В браузере PS5 не проверялось |
 | **Home build `0.34.44` на консоли 12.40, из браузера ПК** | Новая страница загружается; карточки игр со временем сохранения; фильтры «Установленные» и «Только в облаке»; русский язык. Меню карточки и перевод остальных страниц проверены только на ПК. В браузере PS5 не проверялось; бэкап, выгрузка и восстановление с новой страницы не запускались |
 | **Home build `0.34.43` на консоли 12.40** | Панель запускается и отвечает на `/api/state`; ярлык зарегистрирован (`sceAppInstUtilAppInstallAll`) и записан в `app.db` в разделе «Мультимедиа»; при следующем запуске повторной регистрации нет; вызов открытия браузера PS5 завершается успешно |
@@ -275,4 +341,4 @@ See [CHANGELOG.md](CHANGELOG.md) for per-version verification details.
 
 - Все данные PSSaveCloud на PS5 находятся в `/data/pscloud/` (подробнее: [docs/where-files-live.md](docs/where-files-live.md)). Оригинальные сохранения в `/user/home/<profile>/` не изменяются, кроме подтверждённого восстановления при закрытой игре (с предварительным сохранением отката).
 - Веб-панель на порту `8082` работает **без пароля** — используйте её только в доверенной домашней сети и никогда не открывайте порты `8082` и `8083` в интернет.
-- Передача в облако работает только по **HTTPS** с проверкой TLS-сертификата.
+- Передача в облако идёт по **HTTPS** с проверкой TLS-сертификата. Обычный HTTP разрешён только для частного адреса или имени `.local` в домашней сети — пароль и сейвы там идут без шифрования (бэкапы защищает опциональный AES-256). В сборке без встроенного сервера адрес бэкапов может изменить любой, кто открывает панель.

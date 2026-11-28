@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "common/cloud.h"
+#include "common/cloudurl.h"
 #include "common/restore.h"
 #include "common/log.h"
 #include "common/snapshot.h"
@@ -96,7 +97,7 @@ int main(int argc,char **argv) {
         }
         if(snprintf(url,sizeof url,"%s/%s%s%s",c.url,folder,*folder?"/":"",s.backup)>=(int)sizeof url)failed=1;
 #define SET(option,value) do {if(curl_easy_setopt(curl,option,value)!=CURLE_OK)failed=1;} while(0)
-        SET(CURLOPT_URL,url);SET(CURLOPT_PROTOCOLS_STR,"https");
+        SET(CURLOPT_URL,url);SET(CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
         SET(CURLOPT_USERNAME,c.user);SET(CURLOPT_PASSWORD,c.password);
         SET(CURLOPT_CAINFO,c.ca);SET(CURLOPT_SSL_VERIFYPEER,1L);SET(CURLOPT_SSL_VERIFYHOST,2L);
         SET(CURLOPT_CONNECTTIMEOUT,15L);SET(CURLOPT_TIMEOUT,300L);SET(CURLOPT_NOSIGNAL,1L);

@@ -58,7 +58,7 @@ const U=ctx.U,run=code=>vm.runInContext(code,ctx);
 
 class VersionTest(unittest.TestCase):
     def test_release_version_is_the_same_everywhere(self):
-        self.assertEqual(VERSION, '1.0.0')
+        self.assertRegex(VERSION, r'^\d+\.\d+\.\d+$')
         self.assertIn(f'Version-{VERSION}-', (ROOT / 'README.md').read_text(encoding='utf-8'))
         self.assertIn(f'## Version {VERSION}', (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8'))
 

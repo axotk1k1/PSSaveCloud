@@ -26,24 +26,30 @@ pscloud-share-game.elf: share-game.c backup.c common/sharing.c common/sharing.h 
 	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED $$($(CURL_CONFIG) --cflags) -I$(SQLITE_DIR) -o $@ share-game.c backup.c common/sharing.c common/slotcreate.c sqlite3.o common/mount.c common/restore.c common/zip.c common/log.c common/snapshot.c common/savemeta.c common/appmeta.c $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh
 pscloud-share.elf: share.c backup.c common/portable.c common/portable.h common/mount.c common/restore.c common/zip.c common/log.c common/snapshot.c common/savemeta.c
 	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED $$($(CURL_CONFIG) --cflags) -o $@ share.c backup.c common/portable.c common/mount.c common/restore.c common/zip.c common/log.c common/snapshot.c common/savemeta.c $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh
-ui.h: ui.html ../VERSION ../tools/embed_ui.py assets/PSSaveCloud-128.png
+ui.h: ui.html ../VERSION ../tools/embed_ui.py assets/PSSaveCloud-128.png ../pc-server/start-windows.bat ../pc-server/start-linux-mac.sh
 	python3 ../tools/embed_ui.py ui.html ui.h ../VERSION
-# The SDK's trusted certificate bundle, built into the dashboard for HTTPS (updates, cloud).
+# The SDK's trusted certificate bundle, built into the dashboard for HTTPS (cloud).
 CA_BUNDLE ?= $(firstword $(shell find $(PS5_PAYLOAD_SDK) -name ca-bundle.crt 2>/dev/null))
-HOME_CA ?= home-ca.pem
+# With HOME_PASS the dashboard carries that cloud (and home-ca.pem, if present). Without it,
+# a public build: the user sets the cloud up in the dashboard. Keep such ELFs apart.
 HOME_URL  ?= https://your-server.local:8091/PS5Backups
 HOME_USER ?= ps5
-ifndef HOME_PASS
-$(error Set HOME_PASS to the WebDAV password of the home server)
-endif
+ifeq ($(strip $(HOME_PASS)),)
+HOME_CA ?=
+HOME_DEFS = -DHOME_URL='""' -DHOME_USER='""' -DHOME_PASS='""'
+else
+HOME_CA ?= $(wildcard home-ca.pem)
 HOME_DEFS = -DHOME_URL='"$(HOME_URL)"' -DHOME_USER='"$(HOME_USER)"' -DHOME_PASS='"$(HOME_PASS)"'
-ca.h: ../tools/embed_file.py $(wildcard $(HOME_CA))
+endif
+# Always rebuilt: make cannot see that HOME_PASS or HOME_CA changed.
+.PHONY: ca.h pscloud-dashboard.elf
+ca.h: ../tools/embed_file.py
 	@test -n "$(CA_BUNDLE)" || { echo "The SDK's ca-bundle.crt was not found"; exit 1; }
-	@if [ -f "$(HOME_CA)" ]; then cat "$(CA_BUNDLE)" "$(HOME_CA)" > ca-home-bundle.crt; else cp "$(CA_BUNDLE)" ca-home-bundle.crt; fi
+	cat "$(CA_BUNDLE)" $(HOME_CA) > ca-home-bundle.crt
 	python3 ../tools/embed_file.py ca-home-bundle.crt ca.h pscloud_ca_bundle
 icon.h: ../tools/embed_file.py assets/PSSaveCloud.png
 	python3 ../tools/embed_file.py assets/PSSaveCloud.png icon.h pscloud_icon_png
-pscloud-dashboard.elf: dashboard.c ui.h ca.h icon.h backup.c download.c ../src/worker.c common/managed.c common/managed.h common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/appmeta.h common/bundle.c common/bundle.h common/savemeta.c common/savemeta.h common/transfer.h common/sharing.c common/sharing.h common/slotcreate.c common/slotcreate.h sqlite3.o common/livemem.c common/livemem.h
+pscloud-dashboard.elf: dashboard.c common/cloudurl.h ui.h ca.h icon.h backup.c download.c ../src/worker.c common/managed.c common/managed.h common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/appmeta.h common/bundle.c common/bundle.h common/savemeta.c common/savemeta.h common/transfer.h common/sharing.c common/sharing.h common/slotcreate.c common/slotcreate.h sqlite3.o common/livemem.c common/livemem.h
 	$(CC) -O2 -Wall -Wextra -Werror -DPSCLOUD_BACKUP_EMBEDDED -DPSCLOUD_DOWNLOAD_EMBEDDED -DPSCLOUD_EMBEDDED $(HOME_DEFS) $$($(CURL_CONFIG) --cflags) -I$(SQLITE_DIR) -o $@ dashboard.c backup.c download.c ../src/worker.c common/managed.c common/mount.c common/restore.c common/zip.c common/log.c common/cloud.c common/snapshot.c common/appmeta.c common/bundle.c common/savemeta.c common/sharing.c common/livemem.c common/slotcreate.c sqlite3.o $$($(CURL_CONFIG) --static-libs) -lkernel -lSceFsInternalForVsh -lSceSystemService -lpthread -ldl
 # Test only: makes and reopens a new save container inside /data/pscloud/create-test.
 createtest: pscloud-create-test.elf

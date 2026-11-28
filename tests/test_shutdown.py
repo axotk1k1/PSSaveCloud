@@ -70,7 +70,6 @@ class ShutdownTest(unittest.TestCase):
     def test_state_reports_the_release_version(self):
         status,headers,body=self.send('GET','/api/state',self.headers)
         self.assertEqual((status,json.loads(body)['version']),(200,(ROOT/'VERSION').read_text().strip()))
-        self.assertEqual(json.loads(body)['version'],'1.0.0')
         self.assertIn("connect-src 'self' https://api.github.com;",self.send('GET','/',{})[1]['Content-Security-Policy'])
 
     def test_shutdown_needs_a_post_from_the_dashboard(self):

@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "common/cloud.h"
+#include "common/cloudurl.h"
 #include "common/snapshot.h"
 #include "common/restore.h"
 #include "common/managed.h"
@@ -11,11 +12,20 @@
 #include "common/transfer.h"
 #include "common/sharing.h"
 #include "common/livemem.h"
-/* Home server: the only cloud this build talks to (set at build time, see ps5/Makefile). */
+/* The cloud can be built in (set at build time, see ps5/Makefile): a build with HOME_PASS
+ * always uses that server. A build without it, such as a public release, uses whatever the
+ * user saves on the Cloud settings page. */
 #ifndef HOME_URL
-#error "Build with HOME_URL, HOME_USER and HOME_PASS (see README.md)"
+#define HOME_URL ""
+#endif
+#ifndef HOME_USER
+#define HOME_USER ""
+#endif
+#ifndef HOME_PASS
+#define HOME_PASS ""
 #endif
 static const char home_url[]=HOME_URL,home_user[]=HOME_USER,home_pass[]=HOME_PASS;
+static const int builtin_cloud=sizeof HOME_PASS>1;
 /* The trusted certificate bundle, built in from the PS5 SDK when the build provides ca.h. */
 #if defined(__has_include)
 #if __has_include("ca.h")
@@ -221,7 +231,7 @@ static void curl_share_setup(void) {
 static long webdav(const struct settings *s,const char *url,const char *method,struct response *r) {
     CURL *c=curl_easy_init();if(!c)return 0;
     if(curl_share)curl_easy_setopt(c,CURLOPT_SHARE,curl_share);
-    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERAGENT,"PSCloud/" PSCLOUD_VERSION);
     curl_easy_setopt(c,CURLOPT_USERNAME,s->user);curl_easy_setopt(c,CURLOPT_PASSWORD,s->password);
     curl_easy_setopt(c,CURLOPT_CAINFO,s->ca);curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,10L);
@@ -237,7 +247,7 @@ static long webdav(const struct settings *s,const char *url,const char *method,s
 static long webdav_put(const struct settings *s,const char *url,const char *data,size_t size) {
     CURL *c=curl_easy_init();if(!c)return 0;char sink[256];struct response r={sink,0,sizeof sink-1};
     if(curl_share)curl_easy_setopt(c,CURLOPT_SHARE,curl_share);
-    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERAGENT,"PSCloud/" PSCLOUD_VERSION);
     curl_easy_setopt(c,CURLOPT_USERNAME,s->user);curl_easy_setopt(c,CURLOPT_PASSWORD,s->password);
     curl_easy_setopt(c,CURLOPT_CAINFO,s->ca);curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,10L);curl_easy_setopt(c,CURLOPT_TIMEOUT,25L);curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
@@ -1794,7 +1804,7 @@ static long cloud_quota(const struct settings *cloud,unsigned long long *used,un
     *used=*available=0;CURL *c=curl_easy_init();if(!c)return 0;
     char buffer[16384];struct response r={buffer,0,sizeof buffer-1};
     static const char body[]="<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:quota-used-bytes/><d:quota-available-bytes/></d:prop></d:propfind>";
-    curl_easy_setopt(c,CURLOPT_URL,cloud->url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");curl_easy_setopt(c,CURLOPT_USERAGENT,"PSCloud/" PSCLOUD_VERSION);
+    curl_easy_setopt(c,CURLOPT_URL,cloud->url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(cloud->url));curl_easy_setopt(c,CURLOPT_USERAGENT,"PSCloud/" PSCLOUD_VERSION);
     curl_easy_setopt(c,CURLOPT_USERNAME,cloud->user);curl_easy_setopt(c,CURLOPT_PASSWORD,cloud->password);curl_easy_setopt(c,CURLOPT_CAINFO,cloud->ca);
     curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,10L);curl_easy_setopt(c,CURLOPT_TIMEOUT,25L);curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(c,CURLOPT_CUSTOMREQUEST,"PROPFIND");curl_easy_setopt(c,CURLOPT_POSTFIELDS,body);curl_easy_setopt(c,CURLOPT_POSTFIELDSIZE,(long)(sizeof body-1));
@@ -2062,8 +2072,10 @@ static void import_pc(int sock,const char *query,const unsigned char *data,size_
     close(dir);
     message(sock,bad?500:200,bad?"Import failed; no console save was changed":"PC backup validated and queued. Upload or restore it from the queue");
 }
-/* Writes the home server settings (cloud.conf) at startup when missing or different. */
+/* With a built-in cloud, writes its settings (upload.conf) at startup when missing or
+ * different. Without one, the settings the user saved are left alone. */
 static void home_cloud_configure(void) {
+    if(!builtin_cloud)return;
     struct settings cur={0};char ca[1200];snprintf(ca,sizeof ca,"%.900s/ca.pem",root);
     int ok=!pscloud_configure(cloudpath,&cur)&&!strcmp(cur.url,home_url)&&!strcmp(cur.user,home_user)&&!strcmp(cur.password,home_pass)&&!strcmp(cur.ca,ca);
     memset(cur.password,0,sizeof cur.password);
@@ -2073,11 +2085,35 @@ static void home_cloud_configure(void) {
     else pscloud_log("EVENT","Home cloud settings written (%s)",home_url);
     memset(config,0,sizeof config);
 }
+/* The Cloud settings form (url, username, password) into s. An empty password keeps the
+ * saved one only for the same address and login, so it is never sent anywhere else.
+ * Returns NULL, or why the form is refused. */
+static const char *cloud_form(const char *form,const struct settings *previous,struct settings *s) {
+    if(parameter(form,"url",s->url,sizeof s->url))return "Enter the server address";
+    if(parameter(form,"username",s->user,sizeof s->user))return "Enter the login";
+    if(parameter(form,"password",s->password,sizeof s->password))return "Enter the password";
+    size_t n=strlen(s->url);while(n>8&&s->url[n-1]=='/')s->url[--n]=0;
+    for(const char *c=s->url;*c;c++)if((unsigned char)*c<=32)return "The server address must not contain spaces";
+    int address=pscloud_url_check(s->url);
+    if(address<0)return "Plain http:// is only for addresses on your home network (192.168.x.x, 10.x.x.x, 172.16-31.x.x or a .local name). Use https:// for this server";
+    if(!address)return "Enter the server address, starting with https:// or, on your home network, http://";
+    if(!*s->user)return "Enter the login";
+    if(!*s->password) {
+        if(strcmp(s->url,previous->url)||strcmp(s->user,previous->user)||!*previous->password)return "Enter the password";
+        snprintf(s->password,sizeof s->password,"%s",previous->password);
+    }
+    return NULL;
+}
 static void configure_cloud(int sock,const char *form) {
-    struct settings s={0},previous={0};pscloud_configure(cloudpath,&previous);
-    (void)form;
-    /* Home build: the form is ignored; the only cloud is the built-in home server. */
-    snprintf(s.url,sizeof s.url,"%s",home_url);snprintf(s.user,sizeof s.user,"%s",home_user);snprintf(s.password,sizeof s.password,"%s",home_pass);
+    struct settings s={0},previous={0};
+    if(pscloud_configure(cloudpath,&previous))memset(&previous,0,sizeof previous);
+    if(builtin_cloud) { /* the form is ignored: this build's cloud is built in */
+        snprintf(s.url,sizeof s.url,"%s",home_url);snprintf(s.user,sizeof s.user,"%s",home_user);snprintf(s.password,sizeof s.password,"%s",home_pass);
+    } else {
+        const char *why=cloud_form(form,&previous,&s);
+        if(why) {memset(s.password,0,sizeof s.password);memset(previous.password,0,sizeof previous.password);message(sock,400,why);return;}
+    }
+    memset(previous.password,0,sizeof previous.password);
     size_t n=strlen(s.url);while(n>8 && s.url[n-1]=='/')s.url[--n]=0;
     strcpy(s.mode,"once");
     if(*previous.ca)strcpy(s.ca,previous.ca);else snprintf(s.ca,sizeof s.ca,"%.900s/ca.pem",root);
@@ -2089,10 +2125,12 @@ static void configure_cloud(int sock,const char *form) {
         if(created==201||created==405) {response.size=0;status=webdav(&s,s.url,"PROPFIND",&response);}
         if(created==201)pscloud_log("EVENT","Created the backup folder on the cloud: %s",s.url);
     }
-    cloud_status=(int)status;
+    /* A refused new address says nothing about the saved one. */
+    if(status==207||status==200||builtin_cloud||!strcmp(s.url,previous.url))cloud_status=(int)status;
     if(status!=207 && status!=200) {
         char why[300];
-        if(!status)snprintf(why,sizeof why,"Could not reach the cloud server. Check the address and that it uses a valid HTTPS certificate; settings were not saved");
+        if(!status&&pscloud_url_local_http(s.url))snprintf(why,sizeof why,"Could not reach your computer. Check its address, that the script is still running there and that its firewall allows it; settings were not saved");
+        else if(!status)snprintf(why,sizeof why,"Could not reach the cloud server. Check the address and that it uses a valid HTTPS certificate; settings were not saved");
         else if(status==401||status==403)snprintf(why,sizeof why,"The cloud rejected the username or app password (HTTP %ld); settings were not saved",status);
         else if(status==404||status==409)snprintf(why,sizeof why,"The backup folder was not found and could not be created. Check the address; its parent folder must exist (HTTP %ld)",status);
         else snprintf(why,sizeof why,"The cloud server answered HTTP %ld instead of a WebDAV folder; settings were not saved",status);
@@ -2100,7 +2138,9 @@ static void configure_cloud(int sock,const char *form) {
     }
     char config[6144];snprintf(config,sizeof config,"URL=%s\nUSER=%s\nPASSWORD=%s\nCA_BUNDLE=%s\nMODE=once\n",s.url,s.user,s.password,s.ca);
     if(atomic_config(cloudpath,config)) {message(sock,500,"Could not save private cloud settings");return;}
-    memset(config,0,sizeof config);memset(s.password,0,sizeof s.password);message(sock,200,"Home cloud connected");
+    memset(config,0,sizeof config);memset(s.password,0,sizeof s.password);
+    registry_published=0; /* tell the new cloud about these profiles */
+    message(sock,200,builtin_cloud?"Home cloud connected":"Cloud connected and saved");
 }
 static void action(int sock,const char *path,const char *form) {
     pscloud_log("EVENT","Dashboard action: %s",path);
@@ -2542,7 +2582,7 @@ static void serve(int sock,int *locked) {
         int status=cloud_status;
         unsigned firmware=firmware_id;
         char firmware_text[16];snprintf(firmware_text,sizeof firmware_text,"%x.%02x",firmware>>24,(firmware>>16)&255);
-        snprintf(json,sizeof json,"{\"version\":\"%s\",\"firmware\":\"%s\",\"firmware_tested\":%s,\"pid\":%ld,\"cloud_http\":%d,\"configured\":%s,\"connected\":%s,\"url\":\"%s\",\"username\":\"%s\"}",PSCLOUD_VERSION,firmware_text,firmware_tested()?"true":"false",(long)getpid(),status,configured?"true":"false",status==200 || status==207?"true":"false",address,username);
+        snprintf(json,sizeof json,"{\"version\":\"%s\",\"firmware\":\"%s\",\"firmware_tested\":%s,\"pid\":%ld,\"cloud_http\":%d,\"configured\":%s,\"connected\":%s,\"url\":\"%s\",\"username\":\"%s\",\"builtin_cloud\":%s}",PSCLOUD_VERSION,firmware_text,firmware_tested()?"true":"false",(long)getpid(),status,configured?"true":"false",status==200 || status==207?"true":"false",address,username,builtin_cloud?"true":"false");
         respond(sock,200,"application/json",json,strlen(json));return;
     }
     if(!strcmp(method,"GET") && (!strcmp(url,"/api/log") || !strncmp(url,"/api/log?",9))) {

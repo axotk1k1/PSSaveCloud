@@ -46,3 +46,5 @@ dashboard-host.exe
 ps5/ca.h
 ps5/icon.h
 ps5/ca-home-bundle.crt
+pc-server/PS5_Saves/
+pc-server/rclone/

@@ -3,6 +3,25 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.1.0 — set up your own cloud in the dashboard (home build)
+
+- A build **without** `HOME_PASS` (public build: `scripts/build-home.sh --public` or
+  `make -C ps5 dashboard`) carries no cloud and no password. **Cloud settings** then offers
+  **My computer**, **Yandex Disk** and **Other WebDAV**; what you save stays across restarts
+  and updates. An empty password keeps the saved one, only for the same address and login.
+- A build **with** `HOME_PASS` works as before: its cloud is written at every start and the
+  page only shows it and tests it. `/api/state` reports `builtin_cloud`.
+- Plain `http://` is now accepted for addresses on the home network only (`10.x`, `172.16–31.x`,
+  `192.168.x`, `127.x`, `*.local`); every other server needs `https://` with a valid certificate.
+- New `pc-server/` scripts for Windows and Linux/macOS share a folder on your computer with
+  rclone and print what to enter on the PS5. The page can download them with the password
+  filled in.
+- The dashboard is rebuilt on every `make` (a changed password could be missed before).
+- Tested on the PC: both builds against a test WebDAV server, the address rule, the page in a
+  headless browser, the Linux script with rclone 1.76 including an upload over HTTP. **Not
+  tested:** the Windows script, macOS, a real Yandex Disk account, a `.local` name on the PS5,
+  and an upload from a console to a computer over HTTP.
+
 ## Version 1.0.0 — version badge and check for new releases (home build)
 
 - The version is now **1.0.0**. It is shown beside the logo, and `/api/state` reports it.

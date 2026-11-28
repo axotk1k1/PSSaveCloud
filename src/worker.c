@@ -17,6 +17,7 @@
 #include <time.h>
 #include <errno.h>
 #include "../ps5/common/transfer.h"
+#include "../ps5/common/cloudurl.h"
 #ifdef PSCLOUD_EMBEDDED
 #include "../ps5/common/log.h"
 #include "../ps5/common/cloud.h"
@@ -111,7 +112,7 @@ static int verify_remote(const char *url,const char *user,const char *pass,const
     if(EVP_DigestInit_ex(ctx,EVP_sha256(),NULL)!=1) {curl_easy_cleanup(c);EVP_MD_CTX_free(ctx);return -1;}
     struct remote_hash body={ctx,0,size};
     phase(PSCLOUD_READBACK);transfer_total=(unsigned long long)size;
-    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERNAME,user);curl_easy_setopt(c,CURLOPT_PASSWORD,pass);
     curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,15L);curl_easy_setopt(c,CURLOPT_TIMEOUT,pscloud_transfer_timeout((unsigned long long)size));curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(c,CURLOPT_LOW_SPEED_LIMIT,1024L);curl_easy_setopt(c,CURLOPT_LOW_SPEED_TIME,60L);
@@ -128,7 +129,7 @@ static int verify_remote(const char *url,const char *user,const char *pass,const
 static int remote_size_matches(const char *url,const char *user,const char *pass,const char *ca,curl_off_t size) {
     CURL *c=curl_easy_init();if(!c)return -1;
     phase(PSCLOUD_READBACK);transfer_total=0;
-    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERNAME,user);curl_easy_setopt(c,CURLOPT_PASSWORD,pass);curl_easy_setopt(c,CURLOPT_NOBODY,1L);
     curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,15L);curl_easy_setopt(c,CURLOPT_TIMEOUT,60L);curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
     if(ca && *ca)curl_easy_setopt(c,CURLOPT_CAINFO,ca);
@@ -151,7 +152,7 @@ static int cloud_copy(const char *archive,const char *identity,const char *user,
     CURL *c=curl_easy_init();if(!c)return -1;
     struct remote_body body={{0},0};char expected[512];
     snprintf(expected,sizeof expected,"USER_ID=%s\nTITLE=%s\nSAVE_NAME=%s\nSHA256=%s\nCREATED_UNIX=%lld\n",s->user,s->title,s->slot,s->sha256,s->created);
-    curl_easy_setopt(c,CURLOPT_URL,identity);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,identity);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(identity));
     curl_easy_setopt(c,CURLOPT_USERNAME,user);curl_easy_setopt(c,CURLOPT_PASSWORD,pass);
     curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,15L);curl_easy_setopt(c,CURLOPT_TIMEOUT,60L);curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,collect_identity);curl_easy_setopt(c,CURLOPT_WRITEDATA,&body);
@@ -174,7 +175,7 @@ static int cloud_copy(const char *archive,const char *identity,const char *user,
 }
 static int collection(const char *url,const char *user,const char *pass,const char *ca) {
     CURL *c=curl_easy_init();if(!c)return 1;
-    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERNAME,user);curl_easy_setopt(c,CURLOPT_PASSWORD,pass);
     curl_easy_setopt(c,CURLOPT_CUSTOMREQUEST,"MKCOL");curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,discard);
     curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,15L);curl_easy_setopt(c,CURLOPT_TIMEOUT,60L);curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
@@ -185,7 +186,7 @@ static int collection(const char *url,const char *user,const char *pass,const ch
 static int put_identity(const char *url,const char *user,const char *pass,const char *ca,const struct pscloud_snapshot *s) {
     char text[512];snprintf(text,sizeof text,"USER_ID=%s\nTITLE=%s\nSAVE_NAME=%s\nSHA256=%s\nCREATED_UNIX=%lld\n",s->user,s->title,s->slot,s->sha256,s->created);
     CURL *c=curl_easy_init();if(!c)return 1;
-    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERNAME,user);curl_easy_setopt(c,CURLOPT_PASSWORD,pass);
     curl_easy_setopt(c,CURLOPT_CUSTOMREQUEST,"PUT");curl_easy_setopt(c,CURLOPT_POSTFIELDS,text);
     curl_easy_setopt(c,CURLOPT_POSTFIELDSIZE,(long)strlen(text));curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,discard);
@@ -278,7 +279,7 @@ static int upload(const char *base,const char *user,const char *pass,const char 
         send_fd=sealed;send_size=(curl_off_t)sealed_size;transfer_total=sealed_size;
     }
     curl_easy_setopt(c,CURLOPT_URL,url);
-    curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,pscloud_url_protocols(url));
     curl_easy_setopt(c,CURLOPT_USERNAME,user);
     curl_easy_setopt(c,CURLOPT_PASSWORD,pass);
     curl_easy_setopt(c,CURLOPT_UPLOAD,1L);
@@ -336,9 +337,8 @@ static int worker_run(int argc,char **argv,const char *base,const char *user,con
        (argc==4 && (strcmp(argv[2],"--once") || !valid(argv[3])))) {
         fprintf(stderr,"Usage: %s SPOOL --once|--watch\n",argv[0]); return 2;
     }
-    if(!base||strncmp(base,"https://",8)||strchr(base,'?')||strchr(base,'#')||
-       !user||!pass||!*user||!*pass) {
-        fprintf(stderr,"Set HTTPS PSCLOUD_URL (existing WebDAV folder), PSCLOUD_USER and PSCLOUD_PASSWORD.\n"); return 2;
+    if(!base||pscloud_url_check(base)!=1||!user||!pass||!*user||!*pass) {
+        fprintf(stderr,"Set PSCLOUD_URL (existing WebDAV folder: HTTPS, or HTTP on the home network), PSCLOUD_USER and PSCLOUD_PASSWORD.\n"); return 2;
     }
     int dir=open(argv[1],O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
     if(dir<0) {perror("spool"); return 2;}
