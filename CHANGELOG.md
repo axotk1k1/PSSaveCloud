@@ -9,6 +9,8 @@ First release with a ready `pscloud-dashboard.elf`: a public build, without any 
 ELF has not been run on a console; the same code with a built-in cloud was seen on 12.40.
 
 - Added after the release: the `LICENSE` file, GNU GPL v3.0.
+- Added after the release: a link to the Telegram support group (https://t.me/hdrezkaps5) in the
+  README and under **Cloud settings → About and updates**. The released ELF does not have it.
 - Fourth card on **Cloud settings** (public build): **Koofr**, with a list of the storage inside
   it (Koofr itself, or Google Drive, OneDrive or Dropbox connected to the Koofr account), the
   e-mail and an app password (app.koofr.net → Preferences → Password → App passwords). The

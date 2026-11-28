@@ -5,6 +5,12 @@
 <h1 align="center">PSSaveCloud</h1>
 
 <p align="center">
+  <a href="https://t.me/hdrezkaps5"><img src="https://img.shields.io/badge/Telegram-Support%20%26%20Community-26a5e4?logo=telegram&logoColor=white" alt="Telegram support group"/></a><br/>
+  <b>💬 Support &amp; Community (Telegram): <a href="https://t.me/hdrezkaps5">https://t.me/hdrezkaps5</a></b><br/>
+  <b>💬 Поддержка и обсуждение (Telegram): <a href="https://t.me/hdrezkaps5">https://t.me/hdrezkaps5</a></b>
+</p>
+
+<p align="center">
   <b>Back up, share and sync your PS5 game saves from any browser — with your own private WebDAV cloud.</b><br/>
   <sub>Резервное копирование, перенос и синхронизация сохранений PS5 через браузер — со своим приватным WebDAV-облаком.</sub>
 </p>

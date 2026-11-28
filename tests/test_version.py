@@ -70,6 +70,15 @@ class VersionTest(unittest.TestCase):
         self.assertNotIn('.versionbadge{display:none', narrow)
         self.assertIn('.brandname,.nav span', narrow)
 
+    def test_telegram_support_link(self):
+        link = 'https://t.me/hdrezkaps5'
+        top = (ROOT / 'README.md').read_text(encoding='utf-8').split('<a id="english"></a>')[0]
+        for text in (f'Support &amp; Community (Telegram): <a href="{link}">', f'Поддержка и обсуждение (Telegram): <a href="{link}">'):
+            self.assertIn(text, top)
+        about = HTML[HTML.index('<div id="aboutCard"'):HTML.index('<div id="serverControl"')]
+        self.assertIn(f'href="{link}" target="_blank" rel="noopener noreferrer">💬 Telegram support group ↗</a>', about)
+        self.assertIn("'💬 Telegram support group ↗':'💬 Группа поддержки в Telegram ↗'", HTML)
+
     def test_the_page_may_ask_github_only(self):
         source = (ROOT / 'ps5/dashboard.c').read_text(encoding='utf-8')
         self.assertIn("connect-src 'self' https://api.github.com;", source)
