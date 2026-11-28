@@ -5,6 +5,10 @@ The current overview is in [README.md](README.md).
 
 ## Version 1.2.1 — missed backups on game close
 
+Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF
+has not been run on a console; the same code with a built-in cloud was run on 12.40. Its
+strings were checked for the home password, certificate and server address: none are in it.
+
 Found while checking why *Grand Theft Auto VI* (`PPSA38500`) was not backed up after closing on
 the 12.40 console: **Back up when I close this game** was switched off for that game
 (`games.conf`), switched at a time when its backups were failing. The home page nevertheless
