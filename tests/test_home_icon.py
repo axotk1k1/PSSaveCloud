@@ -1,4 +1,5 @@
 """Host test of the home-screen tile files (registration itself needs a console)."""
+import http.client
 import json
 import shutil
 import sqlite3
@@ -105,6 +106,36 @@ class HomeIconTest(unittest.TestCase):
         env = {'PSCLOUD_TEST_APP_DB': str(self.root / 'missing.db')}
         self.assertEqual(self.start('PSCLOUD_HOME_DB=', **env), [-1, -1])
         self.assertFalse((self.root / 'pscloud/app.db.bak').exists())
+
+    def test_serves_the_picture_as_favicon_without_a_warning(self):
+        process = subprocess.Popen([str(self.binary), str(self.root / 'pscloud'), str(self.root / 'home'), '0'],
+                                   env={}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            port = next(int(line.split('=')[1]) for line in process.stdout
+                        if line.startswith('PSCLOUD_DASHBOARD_PORT='))
+
+            def get(path):  # no session cookie: browsers ask for the icon on their own
+                connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+                connection.request('GET', path)
+                response = connection.getresponse()
+                result = response.status, response.headers, response.read()
+                connection.close()
+                return result
+
+            status, headers, body = get('/favicon.ico')
+            self.assertEqual(status, 200)
+            self.assertEqual(headers['Content-Type'], 'image/png')
+            self.assertEqual(headers['Cache-Control'], 'public, max-age=86400')
+            self.assertEqual(int(headers['Content-Length']), len(body))
+            self.assertTrue(body.startswith(b'\x89PNG\r\n\x1a\n'))
+            self.assertEqual(body, (ROOT / 'ps5/assets/PSSaveCloud.png').read_bytes())
+            self.assertIsNone(headers['Set-Cookie'])
+            self.assertIn(b'<link rel="icon" type="image/png" href="/favicon.ico">', get('/')[2])
+        finally:
+            process.kill()
+            process.communicate(timeout=10)
+        log = self.root / 'pscloud/pscloud.log'
+        self.assertNotIn('Unknown endpoint', log.read_text() if log.exists() else '')
 
     def test_leaves_another_application_alone(self):
         self.tile.mkdir(parents=True)

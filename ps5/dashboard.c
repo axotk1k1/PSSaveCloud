@@ -315,6 +315,14 @@ static void respond(int sock,int status,const char *type,const char *data,size_t
     char header[1024];int n=snprintf(header,sizeof header,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\n%sX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; frame-ancestors 'none'\r\n\r\n",status,status==200?"OK":"Error",type,size,cookie);
     send_all(sock,header,(size_t)n);send_all(sock,data,size);
 }
+/* The browser tab's picture: the one built in for the home-screen tile. It never changes
+ * within a build, so unlike the rest it may be cached. A build without it answers 404
+ * without a log line. */
+static void favicon(int sock) {
+    if(!pscloud_icon_png_size) {respond(sock,404,"text/plain","",0);return;}
+    char header[256];int n=snprintf(header,sizeof header,"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: public, max-age=86400\r\nX-Content-Type-Options: nosniff\r\n\r\n",pscloud_icon_png_size);
+    send_all(sock,header,(size_t)n);send_all(sock,(const char *)pscloud_icon_png,pscloud_icon_png_size);
+}
 static void message(int sock,int status,const char *text) {
     pscloud_log(status>=400?"WARN":"EVENT","Dashboard result (HTTP %d): %s",status,text);
     char json[1024];snprintf(json,sizeof json,"{\"ok\":%s,\"message\":\"%s\"}",status==200?"true":"false",text);
@@ -2480,6 +2488,7 @@ static void serve(int sock,int *locked) {
     snprintf(expected_host,sizeof expected_host,"%s:%u",ip,ntohs(local.sin_port));
     if(strcmp(host,expected_host) && !(ntohs(local.sin_port)==80 && !strcmp(host,ip))) {reject(sock,403,"Open the dashboard using the console IP address");return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/")) {respond(sock,200,"text/html; charset=utf-8",(const char *)pscloud_ui,pscloud_ui_size);return;}
+    if(!strcmp(method,"GET") && !strcmp(url,"/favicon.ico")) {favicon(sock);return;}
     /* Read-only, for other consoles running PSCloud on this network. */
     if(!strcmp(method,"GET") && !strcmp(url,"/api/peer/info")) {peer_info_json(sock);return;}
     if(!strcmp(method,"GET") && !strncmp(url,"/api/peer/latest?",17)) {peer_latest_json(sock,url+17);return;}

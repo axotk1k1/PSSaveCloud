@@ -14,6 +14,8 @@ The current overview is in [README.md](README.md).
   the main screen. Nothing is downloaded or installed. The page's security policy now allows
   connections to `https://api.github.com`.
 - The live console scripts in `tools/` compare with `VERSION` instead of old fixed versions.
+- The browser tab shows the project icon: `GET /favicon.ico` serves the built-in picture (cached
+  for a day), so the log no longer gets an `Unknown endpoint` warning for it.
 - Seen on the 12.40 console, from a PC browser: starts, reports 1.0.0, the check finds no
   releases and shows nothing on the main screen. Not checked in the PS5 browser.
 

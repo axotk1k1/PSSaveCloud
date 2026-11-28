@@ -13,6 +13,7 @@ class LibraryFieldsTest(tile.HomeIconTest):
     test_creates_and_updates_the_tile = test_replaces_the_tile_of_an_earlier_version = None
     test_reads_the_application_list_and_keeps_the_first_copy = test_reports_an_unreadable_application_list = None
     test_leaves_another_application_alone = test_does_not_follow_a_link = None
+    test_serves_the_picture_as_favicon_without_a_warning = None
 
     def test_games_report_save_time_and_kept_backup(self):
         for title, stamp in (('PPSA00001', 1700000000), ('PPSA00002', 1710000000), ('PPSA00003', 1720000000)):
