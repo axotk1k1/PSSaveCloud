@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.2.0-8b7bff?logo=github&logoColor=white" alt="Version 1.2.0"/>
+  <img src="https://img.shields.io/badge/Version-1.2.1-8b7bff?logo=github&logoColor=white" alt="Version 1.2.1"/>
   <img src="https://img.shields.io/badge/PS5-jailbroken%201.00--13.60-4fc3ff?logo=playstation&logoColor=white" alt="For jailbroken PS5"/>
   <img src="https://img.shields.io/badge/WebDAV-AES--256-34d399" alt="WebDAV + AES-256"/>
 </p>
@@ -105,7 +105,7 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
 - **English and Russian dashboard.** Game cards with covers, slot counts and the time of the last save; filters for all, installed and cloud-only games (not installed, with a backup kept on the PS5); quick actions behind **•••**. Switch the language with the flag button; the choice is remembered in the browser.
 - **Home-screen tile and browser** *(beta)*. PSSaveCloud registers a **PSSaveCloud** tile (`PSSC00001`) under **Media** that opens the dashboard, and at start opens it in the PS5 browser when no game is running (create `/data/pscloud/no-browser` to turn that off). The payload must be running for the page to load. Copies of the system application databases are kept in `/data/pscloud/` from before the registration.
 - **Your cloud, two ways.** Build with `HOME_PASS` and the server, login, password and optional `home-ca.pem` are compiled in. Build without it (`--public`) and set up your computer, Yandex Disk, Koofr or any WebDAV on the Cloud settings page. Plain `http://` is accepted only on your home network. There is no Google Drive and no self-update.
-- **Back up when you close a game.** PSSaveCloud notices when a game has really closed (not just between autosaves) and backs it up, with a notification on the PS5. The per-game switch is remembered in browser `localStorage`.
+- **Back up when you close a game.** PSSaveCloud notices when a game has really closed (not just between autosaves) and backs it up, with a notification on the PS5. This also covers a game that was already open when PSSaveCloud started. Each game has its own switch, saved on the console; the home page and a notification say when it is off.
 - **Back up all games** in one go, or **every night** at the hour you choose. Unchanged saves are skipped.
 - **Readable save names.** Slots show the PS5's own labels, like `"Slot 1 [Auto] A Debt Repaid"`, with each slot's picture.
 - **Sync between your PS5s.** Link your profile on each console, then every game shows *In sync*, *This PS5 is newer*, *Your other PS5 is newer*, *Both changed*, *Only on this PS5* or *Other PS5 not reachable*.
@@ -192,6 +192,8 @@ Get `pscloud-dashboard.elf` from the [latest release](https://github.com/axotk1k
 | **Home build on a 12.40 console** | Dashboard starts; game-close backup; manual backup and upload of one game to a home WebDAV server; moving a save from `PPSA08332` into an existing save of `PPSA08329` loaded in *God of War Ragnarök* (`0.34.34`); moving several saves into slots created by the game loaded with the right progress |
 | **Known issues / Does not work** | Saves created by copying (`0.34.37`) did not appear in *God of War Ragnarök* on 12.40; file permissions cause was identified and fixed in `0.34.39` (not yet confirmed in-game). Creating fresh save containers on 12.40 and 13.60 makes a smaller container than requested (refused on `0.34.35`; since `0.34.37` cross-region move copies an existing slot instead, untested on console; sharing does not create slots on 12.40/13.60) |
 | **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Stop process** |
+| **`1.2.1` home build on a 12.40 console** | Starts and reports `1.2.1`; manual backup of *Grand Theft Auto VI* uploaded to the home WebDAV server, hash checked there |
+| **`1.2.1` fixes, tested on the PC only** | Switched-off game shown on the home page and reported after closing; turning the switch on while playing; backup of a game already open at start. **Not yet seen on a console** |
 | **`1.2.0` public release ELF** | Built from the public source without a password; automated tests pass. **This ELF has not been run on a console** |
 | **`1.2.0` home build on a 12.40 console, from a PC browser** | Starts and reports `1.2.0`; saved settings unchanged; built-in server shown; **Check connection** succeeds over HTTPS |
 | **`1.2.0` Koofr preset, tested on the PC only** | Card, storage list, translation, keeping an address with `%20`. **Not tested:** a real Koofr account, Google Drive, OneDrive or Dropbox through it |
@@ -287,7 +289,7 @@ flowchart LR
 ### ✨ Возможности
 
 - **Своё облако двумя способами.** При сборке с `HOME_PASS` адрес, логин, пароль и (опционально) `home-ca.pem` вшиваются в ELF. При сборке без пароля (`--public`) ваш ПК, Яндекс.Диск, Koofr или любой WebDAV настраиваются на странице настроек облака. Обычный `http://` принимается только в домашней сети. Google Drive и самообновления нет.
-- **Бэкап при закрытии игры.** PSSaveCloud отслеживает реальное закрытие игры (не путая его с автосохранениями), делает копию и показывает уведомление на экране PS5. Переключатель для каждой игры запоминается в `localStorage` браузера.
+- **Бэкап при закрытии игры.** PSSaveCloud отслеживает реальное закрытие игры (не путая его с автосохранениями), делает копию и показывает уведомление на экране PS5. Это касается и игры, уже открытой на момент запуска PSSaveCloud. У каждой игры свой переключатель, он хранится на консоли; если он выключен, об этом скажут главная страница и уведомление.
 - **Массовый и ночной бэкап.** Резервное копирование всех игр одной кнопкой или автоматически ночью в выбранный час. Неизменённые сохранения пропускаются.
 - **Понятные названия слотов.** Отображаются системные названия PS5 (например, `"Slot 1 [Auto] A Debt Repaid"`) и обложки/иконки слотов.
 - **Синхронизация двух PS5.** Свяжите профили на двух консолях и видите статус каждой игры (*Синхронизировано*, *Эта PS5 новее*, *Другая PS5 новее*, *Изменено на обеих* и т.д.), с синхронизацией в один клик по локальной сети или через WebDAV.
@@ -361,6 +363,8 @@ flowchart LR
 | **Home build на консоли 12.40** | Запуск панели; бэкап при закрытии игры; ручной бэкап и выгрузка игры на домашний WebDAV-сервер; перенос сохранения из `PPSA08332` в существующий слот `PPSA08329` с загрузкой в *God of War Ragnarök* (`0.34.34`); перенос нескольких сейвов в слоты, созданные игрой |
 | **Известные ограничения / Не работает** | Созданные копированием сейвы (`0.34.37`) не отображались в *God of War Ragnarök* на 12.40; причина (права доступа к файлам) найдена и исправлена в `0.34.39` (проверка в игре ожидается). На 12.40 и 13.60 создание новых контейнеров даёт меньший размер; в `0.34.37` межрегиональный перенос копирует существующий слот (не проверено на консоли), а обычный Share новые слоты там не создаёт |
 | **Home build `0.34.40` (только ПК-тесты)** | Бэкап слота без игровых файлов; перенос между регионами для других игр; создание недостающих слотов (включая копирование на 12.40); новый экран выбора сохранений; остановка через **Завершить процесс** |
+| **Домашняя сборка `1.2.1` на консоли 12.40** | Запускается и сообщает `1.2.1`; ручной бэкап *Grand Theft Auto VI* выгружен на домашний WebDAV-сервер, хеш там совпадает |
+| **Исправления `1.2.1` (только ПК-тесты)** | Выключенный переключатель игры виден на главной и после закрытия приходит уведомление; включение во время игры; бэкап игры, уже открытой при запуске. **На консоли ещё не наблюдалось** |
 | **Публичный ELF релиза `1.2.0`** | Собран из публичного кода без пароля; автотесты проходят. **Этот ELF на консоли не запускался** |
 | **Домашняя сборка `1.2.0` на консоли 12.40, из браузера ПК** | Запускается и сообщает `1.2.0`; сохранённые настройки не изменились; показан встроенный сервер; **Проверить подключение** проходит по HTTPS |
 | **Карточка Koofr `1.2.0` (только ПК-тесты)** | Карточка, список хранилищ, перевод, сохранение адреса с `%20`. **Не проверено:** настоящий аккаунт Koofr, а также Google Drive, OneDrive и Dropbox через него |

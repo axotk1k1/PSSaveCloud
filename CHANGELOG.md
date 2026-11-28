@@ -3,6 +3,31 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.2.1 — missed backups on game close
+
+Found while checking why *Grand Theft Auto VI* (`PPSA38500`) was not backed up after closing on
+the 12.40 console: **Back up when I close this game** was switched off for that game
+(`games.conf`), switched at a time when its backups were failing. The home page nevertheless
+said **Backed up when you close it**, and the only trace was one line in Activity.
+
+- The **Now playing** card now says **Backup on close is off for this game** when it is.
+  `/api/running` reports `backup_on_close` for the running game and adds `off_for_game`.
+- After such a game is closed, the PS5 shows a notification that it was not backed up (once per
+  game each time PSSaveCloud runs).
+- The per-game switch is now read after the game has closed. Turning it on while playing backs up
+  that session; before, the pending backup was dropped while the game was still open.
+- A game that is already open when PSSaveCloud starts (or when game-close backup is turned on) is
+  now backed up after it closes, even if it does not save again. Nothing is queued when it matches
+  a backup already kept on the console. The first look at the saves happens at once.
+- **Not covered:** a game closed before PSSaveCloud was started.
+- Tested on the PC (host tests with a `PPSA38500` fixture). On this PC the whole suite needs a
+  clean checkout (a generated `ps5/ca.h` changes the start-up output) and a TLS shutdown added to
+  the test WebDAV server; then 3 failures and 3 errors remain in the Google and online-update tests.
+- Seen on the 12.40 console with the home build: starts as 1.2.1; a manual backup of
+  `PPSA38500` was exported, uploaded to the home WebDAV server and its hash matches there.
+  **Not yet seen on the console:** an automatic backup after closing a game with this version,
+  the new card text and notification, and a game already open at start.
+
 ## Version 1.2.0 — Koofr preset
 
 First release with a ready `pscloud-dashboard.elf`: a public build, without any password. That

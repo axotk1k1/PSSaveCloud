@@ -2687,7 +2687,10 @@ static void serve(int sock,int *locked) {
     if(!strcmp(method,"GET") && !strcmp(url,"/api/running")) {
         char title[16],name[256],escaped_name[1536],json[2048];int found=running_game(title);
         if(found>0) {pscloud_app_name(appmeta,title,name,sizeof name);escaped(escaped_name,sizeof escaped_name,name);}
-        if(found>0)snprintf(json,sizeof json,"{\"known\":true,\"running\":true,\"title\":\"%s\",\"name\":\"%s\",\"icon\":\"/api/icon?title=%s\",\"backup_on_close\":%s}",title,escaped_name,title,game_close_backup?"true":"false");
+        if(found>0) {
+            int synced=game_synced(title),own=game_setting(title,0),on=synced||(game_close_backup&&own);
+            snprintf(json,sizeof json,"{\"known\":true,\"running\":true,\"title\":\"%s\",\"name\":\"%s\",\"icon\":\"/api/icon?title=%s\",\"backup_on_close\":%s,\"off_for_game\":%s}",title,escaped_name,title,on?"true":"false",!on&&!own?"true":"false");
+        }
         else snprintf(json,sizeof json,"{\"known\":%s,\"running\":false,\"backup_on_close\":%s}",found<0?"false":"true",game_close_backup?"true":"false");
         respond(sock,200,"application/json",json,strlen(json));return;
     }
@@ -2793,8 +2796,10 @@ static void *client_main(void *arg) {
  * save is mounted and its files have been unchanged for two checks. The normal
  * backup path runs under the operation lock (skipped and retried while another
  * operation runs); backups read staged copies and refuse saves that change while
- * being copied. Only changes made while this option is on are backed up. */
-struct watched_save {char user[17],title[10];time_t mtime;unsigned stable,attempts;int pending,waiting;};
+ * being copied. Changes made while this option is on are backed up, and so is a game
+ * already open when watching starts (its saves may have changed before): that one
+ * "catch up" backup is queued only if it differs from the backups kept here. */
+struct watched_save {char user[17],title[10];time_t mtime;unsigned stable,attempts;int pending,waiting,catch_up,told_off;};
 static struct watched_save watched[512];static unsigned watched_count;static int watch_ready,detection_warned;
 static time_t newest_container(int titledir) {
     int scan=dup(titledir);DIR *d=scan<0?NULL:fdopendir(scan);if(!d) {if(scan>=0)close(scan);return 0;}
@@ -2806,6 +2811,7 @@ static time_t newest_container(int titledir) {
     closedir(d);return newest;
 }
 static void watch_scan(void) {
+    char open_game[16]={0};if(!watch_ready&&running_game(open_game)<=0)open_game[0]=0;
     int dir=pscloud_open_directory(home);DIR *users=NULL;if(dir>=0) {int scan=dup(dir);users=scan<0?NULL:fdopendir(scan);if(!users&&scan>=0)close(scan);}
     if(!users) {if(dir>=0)close(dir);return;}
     struct dirent *u;
@@ -2827,10 +2833,11 @@ static void watch_scan(void) {
                 w=&watched[watched_count++];memset(w,0,sizeof *w);snprintf(w->user,sizeof w->user,"%.16s",u->d_name);snprintf(w->title,sizeof w->title,"%.9s",t->d_name);
                 w->mtime=newest;w->pending=watch_ready; /* A save that appears later is a new first save. */
                 if(w->pending)pscloud_log("INFO","New save for %s; backup after the game closes",w->title);
+                else if(!watch_ready&&!strcmp(open_game,w->title)) {w->pending=w->catch_up=1;pscloud_log("INFO","%s was already open; backup after the game closes",w->title);}
                 continue;
             }
             if(newest!=w->mtime) {
-                w->mtime=newest;w->stable=0;
+                w->mtime=newest;w->stable=0;w->catch_up=0;
                 if(!w->pending) {w->pending=1;w->attempts=0;w->waiting=0;pscloud_log("INFO","Save changed for %s; backup after the game closes",w->title);}
             } else if(w->pending)w->stable++;
         }
@@ -2839,12 +2846,12 @@ static void watch_scan(void) {
     closedir(users);close(dir);
 }
 static void watch_backup(struct watched_save *w) {
-    struct pscloud_snapshot s={0};snprintf(s.user,sizeof s.user,"%s",w->user);snprintf(s.title,sizeof s.title,"%s",w->title);
+    struct pscloud_snapshot s={0};snprintf(s.user,sizeof s.user,"%.16s",w->user);snprintf(s.title,sizeof s.title,"%.9s",w->title);
     strcpy(s.slot,"WholeGame");memset(s.sha256,'0',64);if(!pscloud_snapshot_valid(&s)) {w->pending=0;return;}
     char name[256];pscloud_app_name(appmeta,w->title,name,sizeof name);
     pscloud_log_open(logpath);pscloud_log("EVENT","Game closed: backing up %s automatically",name);
-    char published[144]={0};int bad;
-    if(compact_effective())bad=compact_backup(&s,published);
+    char published[144]={0};int bad,unchanged=0;
+    if(compact_effective())bad=compact_backup_ex(&s,published,!w->catch_up,&unchanged);
     else bad=pscloud_game_backup_named(home,root,w->user,w->title,published);
     pscloud_log_open(logpath);
     if(bad) {
@@ -2853,7 +2860,9 @@ static void watch_backup(struct watched_save *w) {
         else pscloud_log("WARN","Automatic backup of %s failed; retrying shortly",name);
         return;
     }
-    w->pending=0;pscloud_notify("Saved a backup of %s after you closed it",name);
+    w->pending=0;
+    if(w->catch_up&&unchanged) {w->catch_up=0;pscloud_log("INFO","%s has not changed since its last backup",name);return;}
+    w->catch_up=0;pscloud_notify("Saved a backup of %s after you closed it",name);
     if(!auto_upload||background_active)return;
     struct background_job *job=calloc(1,sizeof *job);if(!job)return;
     if(pscloud_configure(cloudpath,&job->settings)) {free(job);return;}
@@ -3031,7 +3040,8 @@ static void *game_close_watch(void *unused) {
         if(seconds==20||!(seconds%3600))registry_publish(); /* let other consoles find these profiles */
         if(seconds==30||!(seconds%300))peer_synced_refresh();
         if(!(seconds%300))sync_tick();
-        if(seconds%interval)continue;
+        /* The first look is immediate, so a game that is open right now is noticed. */
+        if(watch_ready&&seconds%interval)continue;
         if(!game_close_backup&&!any_synced()) {watch_ready=0;watched_count=0;continue;}
         watch_scan();
         if(!watch_ready) {watch_ready=1;continue;}
@@ -3040,11 +3050,22 @@ static void *game_close_watch(void *unused) {
             struct watched_save *w=&watched[i];
             if(!w->pending||w->stable<2)continue;
             int synced=game_synced(w->title);
-            if(!synced&&(!game_close_backup||!game_setting(w->title,0))) {w->pending=0;if(game_close_backup)pscloud_log("INFO","%s: back up when closed is off for this game",w->title);continue;}
+            if(!synced&&!game_close_backup) {w->pending=0;continue;}
+            /* The game's own switch is read only after it is closed: turning it on while
+             * playing still backs up this session. */
+            int wanted=synced||game_setting(w->title,0);
             int running=title_running(w->title);
-            if(running>0) {if(!w->waiting) {w->waiting=1;pscloud_log("INFO","%s is still running; backup waits until it is closed",w->title);}continue;}
+            if(running>0) {if(wanted&&!w->waiting) {w->waiting=1;pscloud_log("INFO","%s is still running; backup waits until it is closed",w->title);}continue;}
             /* Without a process list, only back up after five quiet minutes. */
             if(running<0) {if(!detection_warned) {detection_warned=1;pscloud_log("WARN","Running games cannot be detected on this console; game-close backups wait for 5 minutes without save changes");}if(w->stable<30)continue;}
+            if(!wanted) {
+                w->pending=0;pscloud_log("INFO","%s: back up when closed is off for this game",w->title);
+                if(!w->told_off) { /* once per run: say why no backup appeared */
+                    char name[256];pscloud_app_name(appmeta,w->title,name,sizeof name);w->told_off=1;
+                    pscloud_notify("%s was not backed up: Back up when I close this game is off",name);
+                }
+                continue;
+            }
             if(operation_trylock())break;
             watch_backup(&watched[i]);pthread_mutex_unlock(&operation_mutex);
         }

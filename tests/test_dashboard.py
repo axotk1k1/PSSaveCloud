@@ -661,6 +661,78 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(self.request('/api/save-status?user=1eb70483&title=PPSA02433')[1]['running'])
         self.assertEqual(self.request('/api/running')[1],{'known':True,'running':False,'backup_on_close':True})
 
+    def gta_fixture(self,running):
+        """GTA VI (PPSA38500) with the save slot it has on the console, and a list of open games."""
+        import test_portable
+        self.process.terminate();self.process.communicate(timeout=5)
+        slot='SAVEDATAPlayer';fixture=self.fixture.root/'gta';test_portable.PortableTests.sfo(self,fixture/slot,slot,b'D'*8)
+        sfo=fixture/slot/'sce_sys/param.sfo';sfo.write_bytes(sfo.read_bytes().replace(b'PPSA02433',b'PPSA38500'))
+        metadata=self.root/'appmeta/PPSA38500';metadata.mkdir(parents=True);(metadata/'param.json').write_text(json.dumps({'contentVersion':'01.000.000'}))
+        source=self.home/'1eb70483/savedata_prospero/PPSA38500';source.mkdir(parents=True)
+        image=source/('sdimg_'+slot);image.write_bytes(self.original)
+        # The saves were written before PSSaveCloud was started.
+        past=time.time()-600;os.utime(image,(past,past))
+        games=self.fixture.root/'running.txt';games.write_text(running)
+        (self.root/'preferences.conf').write_text('AUTO_UPLOAD=0\nACTIVITY_REFRESH=1\nLOCAL_KEEP_LATEST=0\nCOMPACT_BACKUPS=1\nGAME_CLOSE_BACKUP=1\n')
+        env=dict(PSCLOUD_TEST_GENERIC_PAYLOADS=str(fixture),PSCLOUD_TEST_WATCH_SECONDS='1',PSCLOUD_TEST_RUNNING_TITLES=str(games))
+        return image,games,env
+
+    def gta_backups(self):return list((self.root/'spool').glob('portable-PPSA38500-*.zip.ready'))
+
+    def wait_log(self,text,seconds=20,count=1):
+        deadline=time.monotonic()+seconds
+        while time.monotonic()<deadline:
+            log=(self.root/'pscloud.log').read_text()
+            if log.count(text)>=count:return log
+            time.sleep(0.3)
+        self.fail('not logged: '+text+'\n'+(self.root/'pscloud.log').read_text())
+
+    def test_game_already_open_at_start_is_backed_up_after_it_closes(self):
+        image,games,env=self.gta_fixture('PPSA38500')
+        self.start_server(**env)
+        self.wait_log('PPSA38500 was already open');self.wait_log('PPSA38500 is still running')
+        self.assertEqual(self.gta_backups(),[])
+        games.write_text('')  # closed without saving again
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline and not self.gta_backups():time.sleep(0.3)
+        self.assertEqual(len(self.gta_backups()),1,(self.root/'pscloud.log').read_text())
+        self.assertEqual(image.read_bytes(),self.original)
+        # Started again during another session with nothing new: no second copy.
+        self.process.terminate();self.process.communicate(timeout=5)
+        games.write_text('PPSA38500');self.start_server(**env)
+        self.wait_log('PPSA38500 was already open',count=2);games.write_text('')
+        self.wait_log('has not changed since its last backup')
+        self.assertEqual(len(self.gta_backups()),1)
+
+    def test_closed_game_found_at_start_is_not_backed_up(self):
+        _,_,env=self.gta_fixture('')
+        self.start_server(**env);time.sleep(5)
+        self.assertEqual(self.gta_backups(),[])
+        self.assertNotIn('already open',(self.root/'pscloud.log').read_text())
+
+    def test_game_switched_off_is_reported_while_open_and_can_be_switched_on_before_closing(self):
+        (self.root/'games.conf').write_text('PPSA38500 CLOSE=0 ALL=1 SYNC=0 APPLY=0\n')
+        image,games,env=self.gta_fixture('PPSA38500')
+        self.start_server(**env)
+        data=self.request('/api/running')[1]
+        self.assertEqual((data['backup_on_close'],data['off_for_game']),(False,True))
+        time.sleep(2);t=time.time();os.utime(image,(t,t));time.sleep(5)
+        self.assertNotIn('is off for this game',(self.root/'pscloud.log').read_text())  # still open
+        self.assertEqual(self.request('/api/game-settings',{'title':'PPSA38500','close_backup':'1','backup_all':'1'})[0],200)
+        data=self.request('/api/running')[1]
+        self.assertEqual((data['backup_on_close'],data['off_for_game']),(True,False))
+        games.write_text('')
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline and not self.gta_backups():time.sleep(0.3)
+        self.assertEqual(len(self.gta_backups()),1,(self.root/'pscloud.log').read_text())
+
+    def test_game_switched_off_is_not_backed_up_after_it_closes(self):
+        (self.root/'games.conf').write_text('PPSA38500 CLOSE=0 ALL=1 SYNC=0 APPLY=0\n')
+        _,games,env=self.gta_fixture('PPSA38500')
+        self.start_server(**env);self.wait_log('PPSA38500 was already open')
+        games.write_text('');self.wait_log('PPSA38500: back up when closed is off for this game')
+        self.assertEqual(self.gta_backups(),[])
+
     def test_generic_dashboard_import_check_and_download(self):
         import test_sharing
         import test_portable
