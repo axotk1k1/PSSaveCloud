@@ -33,6 +33,9 @@ address: none are in it.
   the test WebDAV server only; 3 failures and 3 errors remain in the Google sign-in and
   online-update tests. The page flow was run in a desktop browser against the host build.
   **Nothing of this has been tried in a game on a console.**
+- Seen on the 12.40 console with the home build: starts as 1.3.0 without opening the browser, and
+  `/api/users` reads the accounts from the user registry (three profiles with different accounts,
+  one without). No check or transfer of saves has been run on a console.
 
 ## Version 1.2.2 — quiet start
 
