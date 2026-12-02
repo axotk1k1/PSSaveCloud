@@ -5,6 +5,10 @@ The current overview is in [README.md](README.md).
 
 ## Version 1.3.0 — move saves to another profile
 
+Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF
+has not been run on a console. It was checked for the home password, certificate and server
+address: none are in it.
+
 - **Move to another game** can now write into another profile of the same PS5, into the same game
   or another region of it. Step **1. Where to** has a **Target profile** list; the games and slots
   offered are those of the chosen profile, and the confirmation names both profiles.
