@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.2.2-8b7bff?logo=github&logoColor=white" alt="Version 1.2.2"/>
+  <img src="https://img.shields.io/badge/Version-1.3.0-8b7bff?logo=github&logoColor=white" alt="Version 1.3.0"/>
   <img src="https://img.shields.io/badge/PS5-jailbroken%201.00--13.60-4fc3ff?logo=playstation&logoColor=white" alt="For jailbroken PS5"/>
   <img src="https://img.shields.io/badge/WebDAV-AES--256-34d399" alt="WebDAV + AES-256"/>
 </p>
@@ -46,6 +46,7 @@ PSSaveCloud brings together everything you need to keep your progress safe:
 - Back up every game's saves, automatically when you close a game or every night;
 - Keep versions on your computer, your own WebDAV server (rclone, Nextcloud, NAS) or Yandex Disk, optionally encrypted (AES-256);
 - **Sync between two PS5s**, over your home network or through your WebDAV cloud;
+- Move saves between profiles of one PS5 and between regions of a game;
 - Share a save with another PS5 across firmware versions or game regions;
 - Copy saves to an exFAT USB drive and restore them back;
 - Inspect `/data/pscloud` storage usage and free up space safely.
@@ -114,6 +115,7 @@ Keep the script window open while the PS5 uploads. Plain HTTP is not encrypted: 
   - **Sync this game**, per game: backs it up on close and brings newer progress over automatically.
 - **Share saves with anyone.** Export a game's progress as a ZIP and receive one from another PS5. Only the progress is shared, and the receiving console keeps its own save keys.
 - **Write saves this PS5 does not have yet** *(experimental)*. Missing slots are created the way the console creates saves, even when the game is not installed or was never played on this profile. Firmware 12.40 and 13.60 cannot create full-sized containers this way; there the game has to create the slots first.
+- **Move saves to another profile** *(beta, not yet tried on a console)*. On the **Move to another game** tab choose the **Target profile**, then the game and the slots. A save the target profile already has keeps its own details and keys and receives only the game files, so it stays that profile's. A new save is bound to the target profile and the account the PS5 records for it. The target profile must have started the game once; on firmware 12.40 and 13.60 a new save is made as a copy of one of its saves. The previous saves are kept for rollback. A game that stores the account inside its own save data may still refuse a moved save.
 - **Move saves to another region** *(home build, beta)*. Put a save of the same game under another title ID, choosing slots from a visual picker: each replaces an existing save or becomes a new one after checking the game key. On 12.40 and 13.60 a new save is created by copying an existing slot *(not yet confirmed in-game on a console)*.
 - **Change values in a save & running game** *(beta)*. Find numbers in saves or running game memory, narrow them down, save named edit profiles, queue changes with checksum repair and rollback copies, or freeze values in live memory (Freeze is disabled on console since `0.34.11` after crashes on 11.40; live memory editing and portable edit profiles await PS5 in-game verification).
 - **Encryption.** Optionally lock everything you upload with your own password (AES-256-GCM) before it leaves the console.
@@ -192,6 +194,7 @@ Get `pscloud-dashboard.elf` from the [latest release](https://github.com/axotk1k
 | **Home build on a 12.40 console** | Dashboard starts; game-close backup; manual backup and upload of one game to a home WebDAV server; moving a save from `PPSA08332` into an existing save of `PPSA08329` loaded in *God of War Ragnarök* (`0.34.34`); moving several saves into slots created by the game loaded with the right progress |
 | **Known issues / Does not work** | Saves created by copying (`0.34.37`) did not appear in *God of War Ragnarök* on 12.40; file permissions cause was identified and fixed in `0.34.39` (not yet confirmed in-game). Creating fresh save containers on 12.40 and 13.60 makes a smaller container than requested (refused on `0.34.35`; since `0.34.37` cross-region move copies an existing slot instead, untested on console; sharing does not create slots on 12.40/13.60) |
 | **Home build `0.34.40`, host tests only** | Backing up a slot without game files; moving saves to another region in other games; creating missing saves (including copy-based on 12.40); new save picker; stopping PSSaveCloud via **Stop process** |
+| **`1.3.0` move to another profile, tested on the PC only** | Transfer into another profile and another region, new slot bound to the target, refusals, rollback copy, import into another profile, page flow in a desktop browser. **Not tried on a console or in a game**; reading accounts from the PS5 user registry is checked separately below |
 | **`1.2.2` public release ELF** | Built from the public source without a password. **This ELF has not been run on a console** |
 | **`1.2.2` home build on a 12.40 console** | Starts and reports `1.2.2`; the log shows the tile already registered and **no PS5 browser opened at start**; the dashboard answers on port `8082`; the new setting reads as off; saving **Allow my other PS5 to update saves** answers HTTP 200 and writes `remote.conf` (saved as off; turning it on was not tried). **Not yet seen on screen:** that no window appears, and the tile opening the dashboard |
 | **`1.2.2` startup switch, tested on the PC only** | Off by default, kept across restarts, old `no-browser` file respected, English and Russian. Turning it on and the browser then opening at start was **not tried on a console** |
@@ -251,6 +254,7 @@ PSSaveCloud is licensed under the [GNU General Public License v3.0](LICENSE) (GP
 - Хранение версий на своём ПК, своём WebDAV-сервере (`rclone`, Nextcloud, NAS) или Яндекс.Диске с опциональным шифрованием AES-256;
 - **Синхронизация между двумя PS5** — напрямую по локальной сети или через ваше облако;
 - Перенос сохранений между консолями, прошивками и регионами одной игры;
+- **Перенос сохранений в другой профиль той же PS5** *(бета, на консоли ещё не проверено)*: на вкладке **Перенос в другую игру** выберите **Целевой профиль**, игру и слоты. Имеющееся сохранение целевого профиля сохраняет свои сведения и ключи и получает только файлы игры, поэтому остаётся его сохранением. Новое сохранение привязывается к целевому профилю и аккаунту, записанному за ним на PS5. Целевой профиль должен хотя бы раз запустить игру; на прошивках 12.40 и 13.60 новое сохранение делается копией одного из его сохранений. Прежние сохранения остаются для отката. Игра, хранящая аккаунт внутри самих данных сохранения, всё равно может его не принять;
 - Копирование резервных копий на exFAT USB-накопитель и восстановление с него;
 - Просмотр занятого места в `/data/pscloud` и безопасная очистка старых копий.
 
@@ -367,6 +371,7 @@ flowchart LR
 | **Home build на консоли 12.40** | Запуск панели; бэкап при закрытии игры; ручной бэкап и выгрузка игры на домашний WebDAV-сервер; перенос сохранения из `PPSA08332` в существующий слот `PPSA08329` с загрузкой в *God of War Ragnarök* (`0.34.34`); перенос нескольких сейвов в слоты, созданные игрой |
 | **Известные ограничения / Не работает** | Созданные копированием сейвы (`0.34.37`) не отображались в *God of War Ragnarök* на 12.40; причина (права доступа к файлам) найдена и исправлена в `0.34.39` (проверка в игре ожидается). На 12.40 и 13.60 создание новых контейнеров даёт меньший размер; в `0.34.37` межрегиональный перенос копирует существующий слот (не проверено на консоли), а обычный Share новые слоты там не создаёт |
 | **Home build `0.34.40` (только ПК-тесты)** | Бэкап слота без игровых файлов; перенос между регионами для других игр; создание недостающих слотов (включая копирование на 12.40); новый экран выбора сохранений; остановка через **Завершить процесс** |
+| **Перенос в другой профиль `1.3.0` (только ПК-тесты)** | Перенос в другой профиль и другой регион, привязка нового слота к целевому профилю, отказы, копия для отката, импорт в другой профиль, сценарий на странице в браузере ПК. **На консоли и в игре не проверялось**; чтение аккаунтов из реестра PS5 проверяется отдельно ниже |
 | **Публичный ELF релиза `1.2.2`** | Собран из публичного кода без пароля. **Этот ELF на консоли не запускался** |
 | **Домашняя сборка `1.2.2` на консоли 12.40** | Запускается и сообщает `1.2.2`; в журнале: ярлык уже зарегистрирован, **браузер PS5 при запуске не открывается**; панель отвечает на порту `8082`; новая настройка читается как выключенная; сохранение **Разрешить второй PS5 обновлять сохранения** отвечает HTTP 200 и пишет `remote.conf` (сохранено «выключено»; включение не проверялось). **Ещё не проверено на экране:** что окно не появляется, и открытие панели плиткой |
 | **Переключатель запуска `1.2.2` (только ПК-тесты)** | По умолчанию выключен, сохраняется после перезапуска, старый файл `no-browser` учитывается, EN и RU. Включение и открытие браузера при запуске **на консоли не проверялось** |

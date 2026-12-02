@@ -1,6 +1,19 @@
 #ifndef PSCLOUD_SLOTCREATE_H
 #define PSCLOUD_SLOTCREATE_H
 #include <stddef.h>
+#include <stdint.h>
+/* Whose save it is, as param.sfo records it: the account (8 bytes, little-endian) and the
+ * local profile number (USER_ID, or PARAMS+4 on PS5). account NULL keeps the account. Both
+ * fields are located before anything is written. Returns what changed (1 account, 2 profile
+ * number), or -1 when a field to be written is absent. */
+int pscloud_sfo_rebind(unsigned char *sfo,size_t size,const unsigned char *account,uint32_t user);
+/* The account of a console profile from the console's user registry, found by the profile's
+ * name. 1 an account is recorded, 0 the profile has none (offline, never activated),
+ * -1 unknown (registry unavailable, or no single profile of that name). */
+int pscloud_registry_account(const char *home,const char *user,unsigned char account[8]);
+/* The same, falling back on the account most saves of the profile carry in its save list.
+ * *source is "registry", "saves" or "". 1 known, 0 not. */
+int pscloud_profile_account(const char *home,const char *system_root,const char *user,unsigned char account[8],const char **source);
 /* Creates save slot <slot> for <title> in profile <user> on this console, the way the
  * console makes saves: a new save container (console create call), sce_sys copied from
  * another slot of the same game in the same profile (its keystone and identity) with

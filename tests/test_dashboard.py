@@ -1825,6 +1825,133 @@ const found=SaveImport.slots(files);const pkg=SaveImport.pack(found,'7.00');fs.w
         self.assertEqual(self.request('/api/backup',chosen)[0],500)
         self.assertFalse(list((self.root/'spool').glob('*.sent')))
 
+    ACCOUNT_A=b'\xaa'*8;ACCOUNT_B=b'\xbb'*8;ACCOUNT_REGISTRY=bytes.fromhex('0807060504030201')
+
+    def profile_save(self,folder,title,slot,account,files,key=b'K'*96,user=0x1eb70483):
+        """The mounted contents of one profile's save: its own metadata, keystone and game files."""
+        params=bytearray(1024);struct.pack_into('<I',params,4,user)
+        sfo=self.sfo_bytes([('ACCOUNT_ID',0x0004,account,8),('MAINTITLE',0x0204,b'Game',128),('PARAMS',0x0004,bytes(params),1024),
+            ('SAVEDATA_BLOCKS',0x0004,struct.pack('<Q',16),8),('SAVEDATA_DIRECTORY',0x0204,slot.encode(),32),('SAVEDATA_REVISION',0x0004,b'R'*16,16),
+            ('SUBTITLE',0x0204,b'Chapter',128),('TITLE_ID',0x0204,title.encode(),12)])
+        (folder/'sce_sys').mkdir(parents=True);(folder/'sce_sys/param.sfo').write_bytes(sfo);(folder/'sce_sys/keystone').write_bytes(key)
+        for name,data in files.items():(folder/name).write_bytes(data)
+
+    def two_profiles(self,**extra):
+        """Profile A (1eb70483) moves saves of PPSA11111; profile B (1eb70484) receives them."""
+        self.process.terminate();self.process.communicate(timeout=5)
+        self.fixtures=self.fixture.root/'profiles';self.fixtures.mkdir()
+        (self.home/'1eb70483/username.dat').write_bytes(b'Alice')
+        (self.home/'1eb70484').mkdir();(self.home/'1eb70484/username.dat').write_bytes(b'Bob')
+        self.a=self.home/'1eb70483/savedata_prospero/PPSA11111';self.b=self.home/'1eb70484/savedata_prospero/PPSA11111'
+        for folder,mark in ((self.a,1),(self.b,2)):
+            folder.mkdir(parents=True);image=bytearray(self.original);image[4096]=mark;image+=bytes(1024*1024-len(image))
+            (folder/'sdimg_hero').write_bytes(image)
+        self.profile_save(self.fixtures/'1eb70483-PPSA11111-hero','PPSA11111','hero',self.ACCOUNT_A,{'progress.bin':b'alice progress','extra.bin':b'more'})
+        self.profile_save(self.fixtures/'1eb70484-PPSA11111-hero','PPSA11111','hero',self.ACCOUNT_B,{'progress.bin':b'bob progress'},user=0x1eb70484)
+        for title in ('PPSA11111','PPSA22222'):
+            meta=self.root/'appmeta'/title;meta.mkdir(parents=True);(meta/'param.json').write_text(json.dumps({'titleId':title,'contentVersion':'01.000.000'}))
+        self.save_db(self.root,'1eb70483',[])
+        self.start_server(PSCLOUD_TEST_GENERIC_PAYLOADS=str(self.fixtures),**extra)
+
+    def move(self,**extra):
+        return dict(dict(source_user_id='1eb70483',source_title_id='PPSA11111',target_user_id='1eb70484',slots='hero',closed='yes'),**extra)
+
+    def test_saves_move_into_another_profile_and_stay_bound_to_it(self):
+        self.two_profiles()
+        target=self.fixtures/'1eb70484-PPSA11111-hero';sfo=(target/'sce_sys/param.sfo').read_bytes()
+        mine=(self.a/'sdimg_hero').read_bytes();theirs=(self.b/'sdimg_hero').read_bytes()
+        status,checked=self.request('/api/transfer-check',self.move());self.assertEqual(status,200,checked);self.assertTrue(checked['other_profile'])
+        self.assertEqual((self.b/'sdimg_hero').read_bytes(),theirs)  # a check writes nothing
+        self.assertFalse(list((self.root/'rollback').glob('restore-*')) if (self.root/'rollback').exists() else [])
+        done=self.move(file=checked['file'],sha256=checked['sha256'])
+        self.assertEqual(self.request('/api/transfer-apply',done)[0],400)  # not confirmed
+        for changed in (dict(done,slots='hero=other'),dict(done,source_user_id='1eb70484',target_user_id='1eb70483'),dict(done,sha256='0'*64)):
+            with self.subTest(changed=changed):self.assertEqual(self.request('/api/transfer-apply',dict(changed,confirm='yes'))[0],400)
+        self.assertEqual((self.b/'sdimg_hero').read_bytes(),theirs)
+        status,result=self.request('/api/transfer-apply',dict(done,confirm='yes'));self.assertEqual(status,200,result)
+        # The game files are Alice's; the metadata and key stay Bob's.
+        self.assertEqual((target/'progress.bin').read_bytes(),b'alice progress');self.assertEqual((target/'extra.bin').read_bytes(),b'more')
+        self.assertEqual((target/'sce_sys/param.sfo').read_bytes(),sfo);self.assertNotIn(self.ACCOUNT_A,sfo)
+        # The source is only read, and Bob's previous save is kept.
+        self.assertEqual((self.a/'sdimg_hero').read_bytes(),mine)
+        kept=list((self.root/'rollback').glob('restore-PPSA11111-1eb70484-*'));self.assertEqual(len(kept),1)
+        self.assertEqual((kept[0]/'before-0.img').read_bytes(),theirs)
+        progress=self.request('/api/move-progress')[1]
+        self.assertEqual((progress['step'],progress['active'],progress['apply'],progress['other_profile']),('done',False,True,True))
+        log=(self.root/'pscloud.log').read_text();self.assertIn('Slot hero stays bound to profile 1eb70484',log)
+        self.assertNotIn(self.ACCOUNT_B.hex(),log)
+
+    def test_a_new_slot_in_another_profile_and_region_is_bound_to_that_profile(self):
+        import sqlite3
+        self.two_profiles(PSCLOUD_TEST_REGISTRY='Alice:%s;Bob:%s'%('aa'*8,self.ACCOUNT_REGISTRY[::-1].hex()))
+        self.process.terminate();self.process.communicate(timeout=5)
+        # Bob has another region of the game, with one save of another name.
+        other=self.home/'1eb70484/savedata_prospero/PPSA22222';other.mkdir()
+        (other/'sdimg_base').write_bytes((self.b/'sdimg_hero').read_bytes())
+        self.profile_save(self.fixtures/'base','PPSA22222','base',self.ACCOUNT_B,{'progress.bin':b'bob base'},user=0x1eb70484)
+        self.save_db(self.root,'1eb70484',[])
+        db=sqlite3.connect(str(self.root/'system/system_data/savedata_prospero/1eb70484/db/user/savedata.db'))
+        db.execute("insert into savedata (title_id,dir_name,main_title,sub_title,detail,tmp_dir_name,is_broken,user_param,blocks,free_blocks,size_kib,mtime,fake_broken,account_id,user_id,faked_owner,cloud_icon_url,cloud_revision,game_title_id,system_blocks,convert_performance,account_id_in_usb_path) values ('PPSA22222','base','Game','','','',0,0,16,0,1024,'2026-10-01T10:00:00.00Z',0,?,?,0,'',0,'PPSA22222',0,0,0)",(int.from_bytes(self.ACCOUNT_B,'little',signed=True),0x1eb70484))
+        db.commit();db.close()
+        self.start_server(PSCLOUD_TEST_GENERIC_PAYLOADS=str(self.fixtures),PSCLOUD_TEST_REGISTRY='Bob:'+self.ACCOUNT_REGISTRY[::-1].hex())
+        request=self.move(target_title_id='PPSA22222',slots='hero=fresh',create_missing='yes')
+        # The files must be a save of the same game: only the names of a fresh slot are free.
+        status,checked=self.request('/api/transfer-check',request);self.assertEqual(status,200,checked)
+        self.assertFalse((other/'sdimg_fresh').exists())
+        status,result=self.request('/api/transfer-apply',dict(request,file=checked['file'],sha256=checked['sha256'],confirm='yes'));self.assertEqual(status,200,result)
+        self.assertTrue((other/'sdimg_fresh').exists())
+        sfo=(self.fixtures/'fresh/sce_sys/param.sfo').read_bytes()
+        self.assertIn(self.ACCOUNT_REGISTRY,sfo);self.assertNotIn(self.ACCOUNT_A,sfo)
+        self.assertIn(b'PPSA22222\0',sfo);self.assertIn(struct.pack('<I',0x1eb70484),sfo);self.assertNotIn(struct.pack('<I',0x1eb70483),sfo)
+        self.assertEqual((self.fixtures/'fresh/progress.bin').read_bytes(),b'alice progress')
+        self.assertIn('Slot fresh bound to profile 1eb70484 (account from the user registry, metadata updated)',(self.root/'pscloud.log').read_text())
+
+    def test_move_to_another_profile_refuses_what_it_cannot_do_safely(self):
+        self.two_profiles()
+        theirs=(self.b/'sdimg_hero').read_bytes()
+        for request,why in ((self.move(target_user_id='1eb70483'),'Choose another profile or another game'),
+                            (self.move(target_user_id='1eb7ffff'),'no such receiving profile'),
+                            (self.move(target_user_id='../x'),''),(self.move(slots='../x'),'Invalid save choice'),
+                            (self.move(slots='missing'),'source saves could not be read'),
+                            (self.move(target_title_id='PPSA22222'),'no save of PPSA22222'),
+                            (self.move(closed='no'),'Close both games')):
+            with self.subTest(request=request):
+                status,refused=self.request('/api/transfer-check',request);self.assertEqual(status,400,refused);self.assertIn(why,refused['message'])
+        self.assertEqual(self.request('/api/move-progress')[1]['active'],False)
+        (self.fixtures/'1eb70484-PPSA11111-hero/sce_sys/keystone').write_bytes(b'Z'*96)
+        status,refused=self.request('/api/transfer-check',self.move());self.assertEqual(status,400);self.assertIn('different game key',refused['message'])
+        self.assertEqual((self.b/'sdimg_hero').read_bytes(),theirs)
+
+    def test_move_within_one_profile_needs_no_target_profile(self):
+        self.two_profiles()
+        other=self.home/'1eb70483/savedata_prospero/PPSA22222';other.mkdir();(other/'sdimg_hero').write_bytes((self.b/'sdimg_hero').read_bytes())
+        target=self.fixtures/'1eb70483-PPSA22222-hero'
+        self.profile_save(target,'PPSA22222','hero',self.ACCOUNT_A,{'progress.bin':b'old','extra.bin':b'old'})
+        request=dict(source_user_id='1eb70483',source_title_id='PPSA11111',target_title_id='PPSA22222',slots='hero=hero',closed='yes')
+        status,checked=self.request('/api/transfer-check',request);self.assertEqual(status,200,checked);self.assertFalse(checked['other_profile'])
+        status,result=self.request('/api/transfer-apply',dict(request,file=checked['file'],sha256=checked['sha256'],confirm='yes'));self.assertEqual(status,200,result)
+        self.assertEqual((target/'progress.bin').read_bytes(),b'alice progress')
+        self.assertEqual((self.fixtures/'1eb70484-PPSA11111-hero/progress.bin').read_bytes(),b'bob progress')
+
+    def test_an_imported_save_goes_into_another_profile_keeping_its_binding(self):
+        """The cloud/USB/PC route: a package of one profile imported while another is chosen."""
+        self.two_profiles()
+        status,out=self.request('/api/share-export',{'user':'1eb70483','title':'PPSA11111','slot':'WholeGame','closed':'yes'});self.assertEqual(status,200,out)
+        package=(self.root/'share'/out['file']).read_bytes()
+        chosen={'user':'1eb70484','title':'PPSA11111','slot':'WholeGame'}
+        status,_,body=self.binary('/api/share-import?'+urllib.parse.urlencode(chosen),package);imported=json.loads(body);self.assertEqual(status,200,imported)
+        target=self.fixtures/'1eb70484-PPSA11111-hero';sfo=(target/'sce_sys/param.sfo').read_bytes()
+        options=dict(chosen,closed='yes',file=imported['file'],sha256=imported['sha256'])
+        self.assertEqual(self.request('/api/share-check',options)[0],200)
+        status,done=self.request('/api/share-restore',dict(options,confirm='yes'));self.assertEqual(status,200,done)
+        self.assertEqual((target/'progress.bin').read_bytes(),b'alice progress');self.assertEqual((target/'sce_sys/param.sfo').read_bytes(),sfo)
+
+    def test_profiles_are_listed_with_their_account(self):
+        self.two_profiles(PSCLOUD_TEST_REGISTRY='Alice:0102030405060708;Bob:0000000000000000')
+        users={u['name']:u for u in self.request('/api/users')[1]['users']}
+        self.assertEqual((users['Alice']['account_id'],users['Alice']['account_linked'],users['Alice']['account_source']),('0102030405060708',True,'registry'))
+        self.assertEqual((users['Bob']['account_id'],users['Bob']['account_linked'],users['Bob']['account_source']),('',False,'registry'))
+
     def sfo_fixture(self,folder,title,slot,account=b'\x01'*8):
         (folder/'sce_sys').mkdir(parents=True)
         fields=[('TITLE_ID',0x0204,title.encode()+b'\0'),('SAVEDATA_DIRECTORY',0x0204,slot.encode()+b'\0'),('ACCOUNT_ID',0x0004,account)]

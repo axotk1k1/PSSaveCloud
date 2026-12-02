@@ -35,7 +35,8 @@ def portable(inner=None,slots=('save1','profile'),title='PPSA10528',version='01.
 class ShareOptions(ctypes.Structure):
     """Mirrors struct pscloud_share_options in ps5/common/sharing.h, field for field."""
     _fields_=[('only',ctypes.c_char_p),('allow_version',ctypes.c_int),('skip_missing',ctypes.c_int),('create_missing',ctypes.c_int),('not_installed',ctypes.c_int),
-              ('into',ctypes.c_char_p),('from_title',ctypes.c_char_p),('live',ctypes.c_int),('system_root',ctypes.c_char_p)]
+              ('into',ctypes.c_char_p),('from_title',ctypes.c_char_p),('live',ctypes.c_int),('system_root',ctypes.c_char_p),
+              ('other_profile',ctypes.c_int),('progress',ctypes.c_void_p)]
 
 class GenericSharingTests(unittest.TestCase):
     @classmethod
@@ -49,6 +50,34 @@ class GenericSharingTests(unittest.TestCase):
 
     def validate(self,data,title=b'PPSA10528'):
         return self.lib.pscloud_share_validate(ctypes.create_string_buffer(data),len(data),title)
+
+    @staticmethod
+    def owner_sfo(fields):
+        keys=b'';values=b'';entries=[]
+        for key,value in fields:
+            entries.append(struct.pack('<HHIII',len(keys),0x0004,len(value),len(value),len(values)));keys+=key.encode()+b'\0';values+=value
+        offset=20+16*len(fields);keys=keys.ljust((len(keys)+3)//4*4,b'\0')
+        return struct.pack('<IIIII',0x46535000,0x101,offset,offset+len(keys),len(fields))+b''.join(entries)+keys+values
+
+    def rebind(self,sfo,account,user):
+        self.lib.pscloud_sfo_rebind.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_char_p,ctypes.c_uint32]
+        buffer=ctypes.create_string_buffer(sfo,len(sfo));result=self.lib.pscloud_sfo_rebind(buffer,len(sfo),account,user)
+        return result,buffer.raw
+
+    def test_rebinding_replaces_only_the_account_and_profile_number(self):
+        params=bytes(range(256))*4;old=b'\x11'*8;new=bytes.fromhex('0807060504030201')
+        sfo=self.owner_sfo([('ACCOUNT_ID',old),('PARAMS',params),('OTHER',b'keep')])
+        result,out=self.rebind(sfo,new,0x1eb70499);self.assertEqual(result,3)
+        expected=sfo.replace(old,new).replace(params,params[:4]+struct.pack('<I',0x1eb70499)+params[8:])
+        self.assertEqual(out,expected)
+        self.assertEqual(self.rebind(out,new,0x1eb70499),(0,out))
+        # A separate USER_ID field is preferred; without an account only the number changes.
+        sfo=self.owner_sfo([('ACCOUNT_ID',old),('USER_ID',b'\0'*4)])
+        result,out=self.rebind(sfo,None,7);self.assertEqual(result,2);self.assertIn(old,out);self.assertTrue(out.endswith(struct.pack('<I',7)))
+        # A missing or short field refuses the whole change: nothing is half rebound.
+        for fields in ([('ACCOUNT_ID',old)],[('PARAMS',params)],[('ACCOUNT_ID',b'\x11'*4),('PARAMS',params)]):
+            sfo=self.owner_sfo(fields);self.assertEqual(self.rebind(sfo,new,7),(-1,sfo))
+        self.assertEqual(self.rebind(b'not metadata at all.....',new,7)[0],-1)
 
     def test_general_nested_multiple_slot_package(self):
         self.assertEqual(self.validate(portable()),0)

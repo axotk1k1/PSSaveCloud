@@ -11,6 +11,7 @@
 #include "common/bundle.h"
 #include "common/transfer.h"
 #include "common/sharing.h"
+#include "common/slotcreate.h"
 #include "common/livemem.h"
 /* The cloud can be built in (set at build time, see ps5/Makefile): a build with HOME_PASS
  * always uses that server. A build without it, such as a public release, uses whatever the
@@ -149,6 +150,7 @@ extern const char *pscloud_backup_archive(void);
 extern int pscloud_worker_main(int,char **);
 extern int pscloud_download_main(int,char **);
 static char root[1024],home[1024],cloudpath[1200],logpath[1200],token[33],appmeta[1200];
+static char system_root[1024]; /* "" on the PS5; tests point it at a folder */
 static _Atomic int cloud_status;
 static _Atomic int auto_upload=1,activity_refresh=1;
 static _Atomic int local_keep_latest;
@@ -550,7 +552,9 @@ static void users(int sock) {
         int fd=openat(dir,path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
         if(fd>=0) {ssize_t got=read(fd,name,sizeof name-1);close(fd);if(got<0)got=0;name[got]=0;for(ssize_t i=0;i<got;i++)if((unsigned char)name[i]<32)name[i]=0;}
         escaped(escaped_name,sizeof escaped_name,name);
-        int written=snprintf(json+pos,sizeof json-pos,"%s{\"user\":\"%s\",\"name\":\"%s\"}",count?",":"",u->d_name,escaped_name);
+        unsigned char account[8];const char *source="";char account_hex[17]="";
+        if(pscloud_profile_account(home,system_root,u->d_name,account,&source)==1)for(int i=0;i<8;i++)snprintf(account_hex+2*i,3,"%02x",account[7-i]);
+        int written=snprintf(json+pos,sizeof json-pos,"%s{\"user\":\"%s\",\"name\":\"%s\",\"account_id\":\"%s\",\"account_linked\":%s,\"account_source\":\"%s\"}",count?",":"",u->d_name,escaped_name,account_hex,*account_hex?"true":"false",source);
         if(written<0 || (size_t)written>=sizeof json-pos-4)break;
         pos+=(size_t)written;count++;
     }
@@ -1227,7 +1231,6 @@ static void local_current(const char *user,const char *title,const struct cloud_
  * PS5's own label for it. After a replace, each slot is given the time it was really saved
  * on the other PS5, so times stay comparable across consoles. */
 struct live_slot {char slot[64],label[128],sub[128];long long mtime;};
-static char system_root[1024]; /* "" on the PS5; tests point it at a folder */
 static void save_db_path(const char *user,char *out,size_t max) {snprintf(out,max,"%s/system_data/savedata_prospero/%s/db/user/savedata.db",system_root,user);}
 /* Slots that PSCloud filled from the other PS5: "slot source_time db_time_then". While the
  * game has not saved the slot again (same database time), it counts as the source's time. */
@@ -2159,6 +2162,93 @@ static void configure_cloud(int sock,const char *form) {
     registry_published=0; /* tell the new cloud about these profiles */
     message(sock,200,builtin_cloud?"Home cloud connected":"Cloud connected and saved");
 }
+/* ---------- Moving saves to another profile or another region of a game ----------
+ * The chosen saves of the source are read into a package (the source is only read), checked
+ * on temporary copies of the target's saves, and written only after a confirmation, keeping
+ * the target's previous saves for rollback. A target save keeps its own metadata and keys;
+ * a save created for the target is bound to its profile and account. */
+static pthread_mutex_t move_mutex=PTHREAD_MUTEX_INITIALIZER;
+static struct {int active,apply,other_profile;const char *step;unsigned slot,slots,sequence;} move_state={.step="idle"};
+static void move_step(const char *step,unsigned slot,unsigned slots) {
+    pthread_mutex_lock(&move_mutex);move_state.step=step;move_state.slot=slot;move_state.slots=slots;move_state.sequence++;
+    move_state.active=strcmp(step,"done")&&strcmp(step,"failed");pthread_mutex_unlock(&move_mutex);
+}
+static void move_report(int step,unsigned slot,unsigned slots) {
+    move_step(step==PSCLOUD_STEP_SAFETY?"safety":step==PSCLOUD_STEP_WRITE?"write":"replace",slot,slots);
+}
+static void move_progress_json(int sock) {
+    char json[256];pthread_mutex_lock(&move_mutex);
+    snprintf(json,sizeof json,"{\"active\":%s,\"apply\":%s,\"other_profile\":%s,\"step\":\"%s\",\"slot\":%u,\"slots\":%u,\"sequence\":%u}",move_state.active?"true":"false",move_state.apply?"true":"false",move_state.other_profile?"true":"false",move_state.step,move_state.slot,move_state.slots,move_state.sequence);
+    pthread_mutex_unlock(&move_mutex);respond(sock,200,"application/json",json,strlen(json));
+}
+static int move_end(const char *user,const char *title) {
+    struct pscloud_snapshot s={0};if(strlen(user)>=sizeof s.user||strlen(title)>=sizeof s.title)return -1;
+    strcpy(s.user,user);strcpy(s.title,title);strcpy(s.slot,"WholeGame");memset(s.sha256,'0',64);return pscloud_snapshot_valid(&s)?0:-1;
+}
+/* "FROM=TO,FROM2" into "FROM=TO,FROM2=FROM2" and the list of source slots "FROM,FROM2". */
+static int move_slots(const char *list,char into[1024],char only[1024]) {
+    char copy[1024];if(!*list||strlen(list)>=sizeof copy)return -1;
+    strcpy(copy,list);size_t a=0,b=0;into[0]=only[0]=0;char *save=NULL;
+    for(char *token=strtok_r(copy,",",&save);token;token=strtok_r(NULL,",",&save)) {
+        char *to=strchr(token,'=');if(to)*to++=0;else to=token;
+        if(!safe_word(token,63)||!safe_word(to,63))return -1;
+        int n=snprintf(into+a,1024-a,"%s%s=%s",a?",":"",token,to);if(n<0||(size_t)n>=1024-a)return -1;a+=(size_t)n;
+        n=snprintf(only+b,1024-b,"%s%s",b?",":"",token);if(n<0||(size_t)n>=1024-b)return -1;b+=(size_t)n;
+    }
+    return a?0:-1;
+}
+static void move_action(int sock,int applying,const char *form) {
+    char from_user[32]={0},from_title[16]={0},user[32]={0},title[16]={0},list[1024]={0},into[1024],only[1024],closed[8],flag[8],confirm[8];
+    if(parameter(form,"closed",closed,sizeof closed)||strcmp(closed,"yes")) {message(sock,400,"Close both games and confirm before moving saves");return;}
+    if(parameter(form,"source_user_id",from_user,sizeof from_user)||parameter(form,"source_title_id",from_title,sizeof from_title)) {message(sock,400,"Choose the saves to move");return;}
+    /* The target defaults to the source: the same profile, the same game. */
+    if(!strstr(form,"target_user_id="))snprintf(user,sizeof user,"%s",from_user);
+    else if(parameter(form,"target_user_id",user,sizeof user)) {message(sock,400,"Choose the receiving profile");return;}
+    if(!strstr(form,"target_title_id="))snprintf(title,sizeof title,"%s",from_title);
+    else if(parameter(form,"target_title_id",title,sizeof title)) {message(sock,400,"Choose the receiving game");return;}
+    if(move_end(from_user,from_title)||move_end(user,title)) {message(sock,400,"Unsupported save selection");return;}
+    int other_profile=strcmp(user,from_user)!=0;
+    if(!other_profile&&!strcmp(title,from_title)) {message(sock,400,"Choose another profile or another game to receive the saves");return;}
+    if(parameter(form,"slots",list,sizeof list)||move_slots(list,into,only)) {message(sock,400,"Invalid save choice");return;}
+    char path[1400];struct stat st;snprintf(path,sizeof path,"%s/%s",home,user);
+    if(lstat(path,&st)||!S_ISDIR(st.st_mode)) {message(sock,400,"This console has no such receiving profile");return;}
+    if(title_running(from_title)>0||title_running(title)>0) {message(sock,409,"Close both games before moving saves between them");return;}
+    struct pscloud_share_options options={.system_root=system_root,.into=into,.from_title=from_title,.other_profile=other_profile,.progress=move_report};
+    options.allow_version=!parameter(form,"allow_version",flag,sizeof flag)&&!strcmp(flag,"yes");
+    options.create_missing=!parameter(form,"create_missing",flag,sizeof flag)&&!strcmp(flag,"yes");
+    /* A check counts only for this source, target, choice of saves and options. */
+    char choice[1200],tag[17];unsigned char sum[32];unsigned length=0;
+    snprintf(choice,sizeof choice,"%s|%s|%s|%s|%d%d|%s",from_user,from_title,user,title,options.allow_version,options.create_missing,into);
+    if(!EVP_Digest(choice,strlen(choice),sum,&length,EVP_sha256(),NULL)||length!=32) {message(sock,500,"Save choice could not be recorded");return;}
+    for(unsigned i=0;i<8;i++)snprintf(tag+2*i,3,"%02x",sum[i]);
+    char directory[1400],file[128]={0},expected[65]={0},sha[65]={0},proof[240];snprintf(directory,sizeof directory,"%s/share",root);
+    pthread_mutex_lock(&move_mutex);move_state.apply=applying;move_state.other_profile=other_profile;pthread_mutex_unlock(&move_mutex);
+    if(applying) {
+        if(parameter(form,"file",file,sizeof file)||strncmp(file,"portable-",9)||strchr(file,'/')||strchr(file,'\\')||parameter(form,"sha256",expected,sizeof expected)||strlen(expected)!=64||parameter(form,"confirm",confirm,sizeof confirm)||strcmp(confirm,"yes")) {message(sock,400,"Run the check and confirm the replacement first");return;}
+    } else {
+        move_step("read",0,0);
+        struct pscloud_share_options reading={.system_root=system_root,.only=only};
+        if(pscloud_share_game(home,root,appmeta,from_user,from_title,0,NULL,0,&reading,file,expected)) {
+            move_step("failed",0,0);char reason[360];const char *why=pscloud_share_error();
+            snprintf(reason,sizeof reason,"Transfer refused: the source saves could not be read%s%s",*why?": ":"; see Activity",why);message(sock,400,reason);return;
+        }
+    }
+    snprintf(proof,sizeof proof,"%.100s.move-%.16s",file,tag);
+    int dir=pscloud_open_directory(directory);unsigned char *data=NULL;size_t size=0;
+    int bad=dir<0||pscloud_read_archive(dir,file,&data,&size)||pscloud_verify_hash(data,size,expected);
+    if(!bad&&applying) {char checked[65]={0};int fd=openat(dir,proof,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);bad=fd<0||read(fd,checked,64)!=64||strcmp(checked,expected);if(fd>=0)close(fd);}
+    if(bad) {free(data);if(dir>=0)close(dir);move_step("failed",0,0);message(sock,400,"Run the check again: it does not match this choice of saves");return;}
+    char published[128];pscloud_log("EVENT","%s saves: profile %s %s to profile %s %s",applying?"Moving":"Checking a move of",from_user,from_title,user,title);
+    bad=pscloud_share_game(home,root,appmeta,user,title,applying?2:1,data,size,&options,published,sha);free(data);
+    if(!bad&&!applying) {char proofpath[1800];snprintf(proofpath,sizeof proofpath,"%s/%s",directory,proof);(void)unlinkat(dir,proof,0);bad=atomic_config(proofpath,expected);}
+    if(!bad&&applying) {(void)unlinkat(dir,proof,0);pscloud_notify("Save replaced for %s. The previous save is kept for rollback",title);}
+    if(dir>=0)close(dir);
+    move_step(bad?"failed":"done",0,0);
+    if(bad) {char reason[360];const char *why=pscloud_share_error();snprintf(reason,sizeof reason,"Transfer refused: %s",*why?why:"see Activity for details. Live restores retain rollback");message(sock,400,reason);return;}
+    if(!applying)prune_shared_keep(2);
+    char json[640];snprintf(json,sizeof json,"{\"ok\":true,\"file\":\"%s\",\"sha256\":\"%s\",\"other_profile\":%s,\"message\":\"%s\"}",file,expected,other_profile?"true":"false",applying?"Saves moved; the previous saves are kept for rollback. Check progress in-game":"Checked on temporary copies; nothing is changed yet");
+    respond(sock,200,"application/json",json,strlen(json));
+}
 static void action(int sock,const char *path,const char *form) {
     pscloud_log("EVENT","Dashboard action: %s",path);
     struct pscloud_snapshot chosen;char closed[8];
@@ -2241,6 +2331,7 @@ static void action(int sock,const char *path,const char *form) {
         if(atomic_config(path_conf,text)) {message(sock,500,"Could not save");return;}
         message(sock,200,!strcmp(allow,"1")?"Your other PS5 can now replace saves here (a rollback copy is always kept)":"Your other PS5 can only send saves for you to replace");return;
     }
+    if(!strcmp(path,"/api/transfer-check")||!strcmp(path,"/api/transfer-apply")) {move_action(sock,!strcmp(path,"/api/transfer-apply"),form);return;}
     if(!strcmp(path,"/api/sync")) {int result=upload_queue();message(sock,result?502:200,result?"Upload pending; local backups retained":"Queued backups uploaded");return;}
     if(!strcmp(path,"/api/sync-one")) {
         char file[128],ready[144];struct pscloud_snapshot s;
@@ -2580,6 +2671,7 @@ static void serve(int sock,int *locked) {
             if(strcmp(origin,expected_origin)) {reject(sock,403,"Cross-site request rejected");return;}
         }
     }
+    if(!strncmp(url,"/api/move-progress",18)&&!strcmp(method,"GET")) {move_progress_json(sock);return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/api/transfer")) {
         struct pscloud_transfer_status s;pscloud_worker_status(&s);char json[4096],name[1536],file[1536];
         pthread_mutex_lock(&cache_mutex);escaped(name,sizeof name,background_name);pthread_mutex_unlock(&cache_mutex);escaped(file,sizeof file,s.file);

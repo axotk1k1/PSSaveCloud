@@ -280,8 +280,9 @@ static int same_keystone(int dir,const struct entry *sys) {
 /* Another title's slot into this one: the same keystone, and exactly the file names this slot
  * already has (after renaming files called like their slot). Anything else is refused. A slot
  * just created here (fresh) has no files yet to compare with. */
-static int transfer_payload(int dir,const struct entry *archive,const struct entry *sys,const char *from,const char *to,int fresh) {
+static int transfer_payload(int dir,const struct entry *archive,const struct entry *sys,const char *from,const char *to,int fresh,int exact) {
     if(!same_keystone(dir,sys)) {refuse("%s here has a different game key than %s of the other game, so they are not the same game",to,from);return -1;}
+    if(!exact)fresh=1; /* the same game in another profile: any file names, as in an import */
     struct entry *files=calloc(FILES,sizeof *files);unsigned count=0;unsigned long present=0;
     int bad=!files||zip_index(archive->data,archive->size,files,FILES,&count)||count_payload(dir,0,&present);
     if(bad)refuse("Save %s could not be compared with %s",from,to);
@@ -535,7 +536,8 @@ int pscloud_share_game(const char *home,const char *root,const char *appmeta,con
     struct pscloud_mount_state state={0};struct pscloud_save_meta first={0};
     struct stat before[SLOTS];char baseline[SLOTS][65];int original[SLOTS];for(unsigned i=0;i<SLOTS;i++)original[i]=-1;
     if(mode&&only&&*only) {refuse("Slot selection applies to export only");goto done;}
-    if(from_title&&(!mode||!pscloud_title_valid(from_title)||!strcmp(from_title,title)||!options->into||!*options->into||skip_missing||not_installed)) {refuse("Moving saves between games needs two different games and a choice of saves");goto done;}
+    int other_profile=options&&options->other_profile;
+    if(from_title&&(!mode||!pscloud_title_valid(from_title)||(!strcmp(from_title,title)&&!other_profile)||!options->into||!*options->into||skip_missing||not_installed)) {refuse("Moving saves between games needs two different games and a choice of saves");goto done;}
     if(pscloud_app_version(appmeta,title,version,sizeof version)) {
         /* Receiver must have the game installed; an uninstalled source may still export. */
         if(mode&&!not_installed) {refuse("Install this game on this console before importing its saves, or choose to write it anyway");goto done;}
@@ -631,14 +633,21 @@ int pscloud_share_game(const char *home,const char *root,const char *appmeta,con
     stage=openat(parent,stage_name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW);if(stage<0)goto done;snprintf(stage_path,sizeof stage_path,"%s/%s",root,stage_name);
     for(unsigned i=0;i<p->count;i++) {
         char image[1800],name[64];snprintf(name,sizeof name,"before-%u.img",i);
+        if(mode&&options&&options->progress)options->progress(PSCLOUD_STEP_SAFETY,i+1,p->count);
         int out=openat(stage,name,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);int bad=out<0||lseek(original[i],0,SEEK_SET)<0||pscloud_copy_image(original[i],out);if(out>=0)close(out);if(bad)goto done;
         snprintf(name,sizeof name,"image-%u.img",i);out=openat(stage,name,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);bad=out<0||lseek(original[i],0,SEEK_SET)<0||pscloud_copy_image(original[i],out);if(out>=0)close(out);if(bad)goto done;
         snprintf(image,sizeof image,"%s/%s",stage_path,name);snprintf(name,sizeof name,"mount-%u",i);if(mkdirat(stage,name,0700))goto done;snprintf(mount,sizeof mount,"%s/%s",stage_path,name);
+        if(mode&&options&&options->progress)options->progress(PSCLOUD_STEP_WRITE,i+1,p->count);
         if(write_bytes(parent,".mount-active",(const unsigned char *)mount,strlen(mount)))goto done;
         marker=1;attempted=0;unmounted=0;if(fsync(parent)||pscloud_mount_begin(&state))goto done;attempted=1;if(pscloud_mount_copy(&state,image,mount))goto done;
         const char *payload=mount;
 #ifdef PSCLOUD_HOST_TEST
-        char fixture[1800];const char *fixtures=getenv("PSCLOUD_TEST_GENERIC_PAYLOADS");if(fixtures) {snprintf(fixture,sizeof fixture,"%s/%s",fixtures,p->slots[i]);payload=fixture;}
+        char fixture[1800];const char *fixtures=getenv("PSCLOUD_TEST_GENERIC_PAYLOADS");
+        if(fixtures) { /* "<profile>-<title>-<slot>" stands for that profile's own save when it exists */
+            struct stat own;snprintf(fixture,sizeof fixture,"%s/%s-%s-%s",fixtures,user,title,p->slots[i]);
+            if(lstat(fixture,&own))snprintf(fixture,sizeof fixture,"%s/%s",fixtures,p->slots[i]);
+            payload=fixture;
+        }
 #endif
         int dir=pscloud_open_directory(payload);struct pscloud_save_meta meta;char metadata[65],after[65];
         bad=dir<0||metadata_read(dir,title,p->slots[i],&meta,metadata);
@@ -648,9 +657,16 @@ int pscloud_share_game(const char *home,const char *root,const char *appmeta,con
         if(!bad&&probe) {bad=!same_keystone(dir,&p->sys[i]);if(bad)refuse("%s here has a different game key than the saves of the other game, so they are not the same game",p->slots[i]);}
         else if(!bad&&from_title) {
             int fresh=0;for(unsigned k=0;k<created_count;k++)if(!strcmp(created[k],p->slots[i]))fresh=1;
-            bad=transfer_payload(dir,&p->entries[i+1],&p->sys[i],from_slots[i],p->slots[i],fresh);
+            bad=transfer_payload(dir,&p->entries[i+1],&p->sys[i],from_slots[i],p->slots[i],fresh,strcmp(from_title,title)!=0);
         }
         else if(!bad&&mode&&extract_payload(dir,&p->entries[i+1])) {bad=1;refuse("Slot %s data could not be written into this console's save container (too large or unsafe)",p->slots[i]);}
+        if(!bad&&mode&&other_profile&&meta.account_size==8) {
+            /* The save here keeps its own metadata and keys, so it stays this profile's. */
+            unsigned char account[8];
+            if(pscloud_registry_account(home,user,account)==1&&memcmp(account,meta.account,8))pscloud_log("WARN","Slot %s here carries another account than the console records for this profile; the game may refuse it",p->slots[i]);
+            else pscloud_log("INFO","Slot %s stays bound to profile %s",p->slots[i],user);
+            memset(account,0,sizeof account);
+        }
         if(!bad&&mode&&(metadata_read(dir,title,p->slots[i],&meta,after)||strcmp(metadata,after))) {bad=1;refuse("Slot %s metadata changed during import; nothing was replaced",p->slots[i]);}
         if(!bad&&!mode) {unsigned files=0;unsigned long long bytes=0;snprintf(path,sizeof path,"%s/slot-%u.zip",stage_path,i);bad=pscloud_zip_export_payload(dir,path,&files,&bytes);if(bad)refuse("Slot %s could not be exported",p->slots[i]);else if(!files)pscloud_log("INFO","Slot %s has no game files yet; it is kept in the backup with its details",p->slots[i]);}
         if(!bad&&!mode) {
@@ -694,6 +710,7 @@ int pscloud_share_game(const char *home,const char *root,const char *appmeta,con
         if(share>=0)close(share);
         free(verified);if(bad) {published[0]=0;goto done;}
     }
+    if(mode==2&&options&&options->progress)options->progress(PSCLOUD_STEP_REPLACE,p->count,p->count);
     if(mode==2&&commit(parent,source,stage,p,before,baseline,id,stage_path,user,title,checksum)) {refuse("Live replacement stopped; rollback copies are in %s. Check Activity before retrying",stage_path);goto done;}
     if(mode==2&&!marker&&!state.mounted)retain_rollback(parent,stage,stage_name,p,user,title,id,stage_path,sizeof stage_path);
     pscloud_log("EVENT",mode==2?"GENERIC_RESTORE_COMMITTED=yes; rollback=%s":"LIVE_SAVES_UNCHANGED=yes; generic sharing passed; stage=%s",stage_path);result=0;

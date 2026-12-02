@@ -357,6 +357,10 @@ const source=fs.readFileSync('ps5/dashboard.c','utf8');
 const part=source.slice(source.indexOf('static const char *cloud_form('),source.indexOf('static void action('));
 const answers=[...part.matchAll(/(?:return |snprintf\(why,sizeof why,)"([^"]{12,})"/g)].map(m=>m[1].replace(/%ld/g,'401'));
 answers.push('Cloud connected and saved');assert(answers.length>10);
+const moving=source.slice(source.indexOf('static void move_action('),source.indexOf('static void action('));
+answers.push(...[...moving.matchAll(/message\(sock,\d+,"([^"]{12,})"\)/g)].map(m=>m[1]));
+for(const [en,ru] of [['Alice (current)','Alice (текущий)'],['Save 1 of 2','Сохранение 1 из 2'],['From profile A (PPSA00001) → into profile B (PPSA00002), bound to the receiving profile.','Перенос из профиля A (PPSA00001) → в профиль B (PPSA00002) с перепривязкой под целевого пользователя.']])assert.strictEqual(ctx.window.russian(en),ru);
+for(const text of ['Target profile','Move saves to another profile or region','Read the source saves','Replace the saves of the receiving game'])assert.notStrictEqual(ctx.window.russian(text),text,text);
 for(const text of texts.concat(answers).filter(t=>/[A-Za-z]{4}/.test(t)&&!/^(https|id\.yandex|app\.koofr|…|Koofr$|Nextcloud$)/.test(t)))assert.notStrictEqual(ctx.window.russian(text),text,'no Russian: '+text);
 """
             run = subprocess.run([node, '-e', script, str(page)], cwd=ROOT, capture_output=True, text=True, timeout=60)

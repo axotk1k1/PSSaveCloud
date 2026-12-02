@@ -3,6 +3,33 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.3.0 — move saves to another profile
+
+- **Move to another game** can now write into another profile of the same PS5, into the same game
+  or another region of it. Step **1. Where to** has a **Target profile** list; the games and slots
+  offered are those of the chosen profile, and the confirmation names both profiles.
+- A save the target profile already has keeps its own `sce_sys` (account, profile number, keys);
+  only the game files are replaced. The game key (`keystone`) of both must match.
+- A save created for the target is bound to it: `ACCOUNT_ID` and the profile number in
+  `param.sfo` (`USER_ID`, or `PARAMS`+4). The account comes from the PS5 user registry, else from
+  the target's own save. This is the PS5 ownership change that
+  [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr) makes; the code here
+  is written independently. It also applies to saves created by an import.
+  **Not done:** rewriting the metadata copy in a save image's header, which garlic-savemgr does
+  for some PS5 saves.
+- The target's previous saves are kept for rollback, as before; the source is only read.
+- A step list shows what the console is doing during the check and the replacement.
+- New: `POST /api/transfer-check` and `/api/transfer-apply` (`source_user_id`, `source_title_id`,
+  `target_user_id` and `target_title_id` which default to the source, `slots`),
+  `GET /api/move-progress`. `/api/users` adds `account_id`, `account_linked`, `account_source`.
+  The dashboard has no password: anyone on your network who opens it can read these account IDs.
+- Cloud and USB: a cloud backup of one profile is not restored directly into another. Export or
+  download the save as a PSSaveCloud ZIP and import it with the other profile chosen.
+- Tested on the PC: 267 host tests, 1 skipped, from a clean checkout with a TLS shutdown added to
+  the test WebDAV server only; 3 failures and 3 errors remain in the Google sign-in and
+  online-update tests. The page flow was run in a desktop browser against the host build.
+  **Nothing of this has been tried in a game on a console.**
+
 ## Version 1.2.2 — quiet start
 
 Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF

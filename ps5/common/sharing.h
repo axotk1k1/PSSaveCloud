@@ -16,7 +16,14 @@ struct pscloud_share_options {
                              * exist here, after the keystone and file names are found to match. */
     int live;           /* export only: the game may be running; a copy of each save file is read */
     const char *system_root; /* "" on the PS5; tests point it at a folder (save list database) */
+    int other_profile; /* check/restore: the package is another profile's save, written into this
+                        * one. With from_title equal to the title, the keystone must match but the
+                        * files may differ, as in an ordinary import. */
+    void (*progress)(int step,unsigned slot,unsigned slots); /* check/restore, may be NULL */
 };
+/* What a check or restore is doing: keeping a copy of a save here, writing into a temporary
+ * copy of it (which stays bound to this profile), replacing the live saves. */
+enum pscloud_share_step {PSCLOUD_STEP_SAFETY=1,PSCLOUD_STEP_WRITE,PSCLOUD_STEP_REPLACE};
 /* Generic decrypted, multi-slot format; distinct from same-console backups.
  * mode: 0 export, 1 staged check, 2 explicitly confirmed live restore.
  * Export of a game that is not installed records GAME_VERSION=unknown.

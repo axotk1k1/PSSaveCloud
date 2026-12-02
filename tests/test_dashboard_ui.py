@@ -76,6 +76,16 @@ assert(s>0&&e>s);const ctx={};vm.createContext(ctx);vm.runInContext(html.slice(s
 const row=(title,slot,installed=true,user='u')=>({user,title,slot,name:title,installed});
 const list=[row('PPSA00001','A0',false),row('PPSA00001','A1',false),row('PPSA00002','A0'),row('PPSA00003','Z0'),row('PPSA00004','A0',true,'other'),row('PPSA00005','sce_sdmemory')];
 assert.deepStrictEqual(Array.from(ctx.transferCandidates(list,'u','PPSA00001'),g=>[g.title,g.same]),[['PPSA00002',1]]);
+// Another profile: its own library, in which this same game is a place to go too.
+const two=[...list,row('PPSA00001','A1',false,'other'),row('PPSA00006','Q0',true,'other')];
+assert.deepStrictEqual(Array.from(ctx.transferCandidates(two,'u','PPSA00001','other'),g=>[g.title,g.same,g.slots.join()]),[['PPSA00001',1,'A1'],['PPSA00004',1,'A0']]);
+assert.deepStrictEqual(Array.from(ctx.transferCandidates(two,'u','PPSA00001','u'),g=>g.title),['PPSA00002']);
+const states=(p,apply,other)=>Array.from(ctx.transferSteps(p,apply,other),r=>r.id+':'+r.state).join(' ');
+assert.strictEqual(states({step:'read'},false,true),'read:active copy:waiting');
+assert.strictEqual(states({step:'write',slot:1,slots:2},false,true),'read:done copy:active');
+assert.strictEqual(states({step:'replace'},true,false),'copy:done replace:active');
+assert.strictEqual(states({step:'done'},true,true),'copy:done replace:done');
+const bound=ctx.transferSteps({step:'safety',slot:2,slots:3},true,true)[0];assert.match(bound.label,/bind the saves to the receiving profile/);assert.strictEqual(bound.note,'Save 2 of 3');
 const picks=ctx.transferPicks(['A10','A2','sce_sdmemory','userpreferences','A0']);
 assert.strictEqual(picks.map(p=>p.from).join(),'A0,A2,A10,userpreferences');assert(picks.every(p=>!p.on&&p.to===p.from));
 assert.match(ctx.transferPlan(picks,['A0']).error,/at least one/);
@@ -293,7 +303,7 @@ const block=(start,end)=>{const s=html.indexOf(start),e=html.indexOf(end,s);asse
 const nodes=new Map();
 function $(id){if(!nodes.has(id))nodes.set(id,{id,dataset:{},disabled:false,checked:false,textContent:'',classList:{add(){},remove(){}},replaceChildren(){},append(){},scrollIntoView(){}});return nodes.get(id);}
 let finish,sent=[];
-const ctx={$,selected:{user:'u',title:'PPSA00001'},move:{target:{title:'PPSA00002'},checked:null,run:0,targets:['A0'],picks:[{from:'A0',to:'A0',on:true},{from:'A1',to:'A1',on:true}]},dashboardFirmware:'12.40',notify(){},el:()=>({append(){}}),
+const ctx={$,selected:{user:'u',title:'PPSA00001'},profileName:u=>u,transferFollow:()=>()=>{},move:{user:'u',target:{title:'PPSA00002'},checked:null,run:0,targets:['A0'],picks:[{from:'A0',to:'A0',on:true},{from:'A1',to:'A1',on:true}]},dashboardFirmware:'12.40',notify(){},el:()=>({append(){}}),
  transferDraw(){},operation:async()=>await new Promise(done=>finish=done)};
 vm.createContext(ctx);
 vm.runInContext([line('const NO_CREATE_FIRMWARE='),line('function createBlocked('),line('function createNote('),line('function shareCreateSupport('),

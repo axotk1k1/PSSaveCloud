@@ -86,6 +86,68 @@ static int sfo_patch(unsigned char *data,size_t size,const char *slot,const char
     if(params&&length>=0x6c)put32(params+0x68,(uint32_t)now);
     return 0;
 }
+int pscloud_sfo_rebind(unsigned char *sfo,size_t size,const unsigned char *account,uint32_t user) {
+    unsigned char *index,*mine=NULL,*number=NULL;size_t length,max;
+    if(account) {mine=sfo_find(sfo,size,"ACCOUNT_ID",&index,&length,&max);if(!mine||length!=8)return -1;}
+    number=sfo_find(sfo,size,"USER_ID",&index,&length,&max);
+    if(!number||length<4) {number=sfo_find(sfo,size,"PARAMS",&index,&length,&max);number=number&&length>=8?number+4:NULL;}
+    if(!number)return -1;
+    int changed=0;
+    if(mine&&memcmp(mine,account,8)) {memcpy(mine,account,8);changed|=1;}
+    if(le32(number)!=user) {put32(number,user);changed|=2;}
+    return changed;
+}
+/* The profile's name as the console stores it, at most 16 bytes. */
+static int profile_name(const char *home,const char *user,char name[17]) {
+    char path[1300];snprintf(path,sizeof path,"%s/%s/username.dat",home,user);memset(name,0,17);
+    int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return -1;
+    ssize_t n=read(fd,name,16);close(fd);return n>0&&*name?0:-1;
+}
+#ifndef PSCLOUD_HOST_TEST
+/* Registry entries of the 16 possible profiles; looked up while running, never linked. */
+#define REGISTRY_NAME(i) (125829632+(i)*65536)
+#define REGISTRY_ACCOUNT(i) (125830400+(i)*65536)
+int pscloud_registry_account(const char *home,const char *user,unsigned char account[8]) {
+    char name[17];if(profile_name(home,user,name))return -1;
+    void *library=dlopen("libSceRegMgr.sprx",RTLD_NOW|RTLD_GLOBAL);if(!library)return -1;
+    int (*text)(int,char *,size_t)=(int (*)(int,char *,size_t))dlsym(library,"sceRegMgrGetStr");
+    int (*bytes)(int,void *,size_t)=(int (*)(int,void *,size_t))dlsym(library,"sceRegMgrGetBin");
+    if(!text||!bytes)return -1;
+    int match=-1,matches=0;
+    for(int i=0;i<16;i++) {char other[32]={0};if(text(REGISTRY_NAME(i),other,sizeof other)<0)continue;other[sizeof other-1]=0;if(!strcmp(name,other)) {match=i;matches++;}}
+    if(matches!=1)return -1; /* two profiles of one name: never guess whose account */
+    unsigned char found[8]={0},none[8]={0};
+    if(bytes(REGISTRY_ACCOUNT(match),found,sizeof found)<0)return -1;
+    memcpy(account,found,8);return memcmp(found,none,8)?1:0;
+}
+#else
+/* Tests name the registry: PSCLOUD_TEST_REGISTRY="Name:0123456789abcdef;Other:0000000000000000". */
+int pscloud_registry_account(const char *home,const char *user,unsigned char account[8]) {
+    char name[17];const char *list=getenv("PSCLOUD_TEST_REGISTRY");if(!list||profile_name(home,user,name))return -1;
+    size_t n=strlen(name);
+    for(const char *p=list;p&&*p;p=strchr(p,';'),p=p?p+1:NULL) {
+        if(strncmp(p,name,n)||p[n]!=':')continue;
+        unsigned long long value=strtoull(p+n+1,NULL,16);for(int i=0;i<8;i++)account[i]=(unsigned char)(value>>(8*i));
+        return value?1:0;
+    }
+    return -1;
+}
+#endif
+int pscloud_profile_account(const char *home,const char *system_root,const char *user,unsigned char account[8],const char **source) {
+    *source="";memset(account,0,8);
+    int registry=pscloud_registry_account(home,user,account);
+    if(registry>=0) {*source="registry";return registry;}
+    if(!name_ok(user,16))return 0;
+    char db[1200];snprintf(db,sizeof db,"%s/system_data/savedata_prospero/%s/db/user/savedata.db",system_root,user);
+    sqlite3 *h=NULL;sqlite3_stmt *q=NULL;int found=0;
+    if(sqlite3_open_v2(db,&h,SQLITE_OPEN_READONLY,NULL)==SQLITE_OK&&!sqlite3_busy_timeout(h,1000)&&
+       sqlite3_prepare_v2(h,"SELECT account_id FROM savedata WHERE account_id IS NOT NULL AND account_id!=0 GROUP BY account_id ORDER BY COUNT(*) DESC LIMIT 1",-1,&q,NULL)==SQLITE_OK&&
+       sqlite3_step(q)==SQLITE_ROW) {
+        unsigned long long value=(unsigned long long)sqlite3_column_int64(q,0);for(int i=0;i<8;i++)account[i]=(unsigned char)(value>>(8*i));
+        found=value!=0;if(found)*source="saves";
+    }
+    sqlite3_finalize(q);sqlite3_close(h);return found;
+}
 static int read_file(const char *path,unsigned char **out,size_t *size,struct stat *st,size_t limit) {
     int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return -1;
     if(fstat(fd,st)||!S_ISREG(st->st_mode)||st->st_size<1||(size_t)st->st_size>limit) {close(fd);return -1;}
@@ -347,6 +409,14 @@ int pscloud_create_slot(const char *home,const char *system_root,const char *roo
         free(sys.sfo);free(sys.keystone);sys.sfo=sfo;sys.sfo_size=from->sfo_size;sys.keystone=keystone;sys.keystone_size=from->keystone_size;
         if(!sys.keystone_st.st_mode)sys.keystone_st=sys.sfo_st;
     } else if(have_source&&sfo_set_text(sys.sfo,sys.sfo_size,"SUBTITLE",sub_text))pscloud_log("INFO","Slot subtitle kept from this console");
+    /* The new slot belongs to this profile: its number, and the account the console's registry
+     * records for it. Without one, the account stays that of the save of this profile used above. */
+    {unsigned char account[8];int known=pscloud_registry_account(home,user,account)==1;
+        int changed=pscloud_sfo_rebind(sys.sfo,sys.sfo_size,known?account:NULL,(uint32_t)strtoul(user,NULL,16));
+        memset(account,0,sizeof account);
+        if(changed<0)pscloud_log("INFO","Slot %s metadata has no profile fields to rebind",slot);
+        else pscloud_log("INFO","Slot %s bound to profile %s (account %s%s)",slot,user,known?"from the user registry":"of this profile's own save",changed?", metadata updated":"");
+    }
     /* 2. A new container for that identity. */
     int cloned=0;
     if(new_container(image,capacity,template_image)) {*why="This console refused to create a save container";goto done;}
