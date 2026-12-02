@@ -1671,6 +1671,23 @@ static int remote_replace_allowed(void) {
     if(!fgets(line,sizeof line,f))line[0]=0;
     fclose(f);return !strncmp(line,"ALLOW_REPLACE=1",15);
 }
+/* Opening the dashboard on the PS5 screen at start: off unless the owner turned it on
+ * ("startup-window.conf OPEN=1"). An empty file no-browser, the switch of earlier versions,
+ * keeps it off whatever that says; turning it on in the dashboard removes the file. */
+static int startup_window_enabled(void) {
+    char path[1400],line[64]={0};snprintf(path,sizeof path,"%s/no-browser",root);
+    if(!access(path,F_OK))return 0;
+    snprintf(path,sizeof path,"%s/startup-window.conf",root);FILE *f=fopen(path,"r");if(!f)return 0;
+    if(!fgets(line,sizeof line,f))line[0]=0;
+    fclose(f);return !strncmp(line,"OPEN=1",6);
+}
+static int startup_window_save(int open_window) {
+    char path[1400];snprintf(path,sizeof path,"%s/startup-window.conf",root);
+    if(atomic_config(path,open_window?"OPEN=1\n":"OPEN=0\n"))return -1;
+    if(!open_window)return 0;
+    snprintf(path,sizeof path,"%s/no-browser",root);
+    return unlink(path)&&errno!=ENOENT?-1:0;
+}
 static int peer_known(const char *ip) {
     char peers[8][64];int n=peers_list(peers);size_t len=strlen(ip);
     for(int i=0;i<n;i++)if(!strncmp(peers[i],ip,len)&&peers[i][len]==':')return 1;
@@ -2211,6 +2228,19 @@ static void action(int sock,const char *path,const char *form) {
         if(game_settings_save(title,!strcmp(close_value,"1"),!strcmp(all_value,"1"),!strcmp(sync_value,"1"),!strcmp(apply_value,"1"))) {message(sock,500,"Game settings could not be saved");return;}
         message(sock,200,"Game settings saved");return;
     }
+    if(!strcmp(path,"/api/startup-window")) {
+        char value[8];if(parameter(form,"open",value,sizeof value)||(strcmp(value,"0")&&strcmp(value,"1"))) {message(sock,400,"Invalid option");return;}
+        int on=!strcmp(value,"1");
+        if(startup_window_save(on)) {message(sock,500,"Setting could not be saved");return;}
+        pscloud_log("EVENT","Opening the PS5 window at start turned %s",on?"on":"off");
+        message(sock,200,on?"PSSaveCloud will open its window on the PS5 at start":"PSSaveCloud will start quietly. Open it with its tile on the PS5");return;
+    }
+    if(!strcmp(path,"/api/remote")) {
+        char allow[8];if(parameter(form,"allow_replace",allow,sizeof allow)||(strcmp(allow,"0")&&strcmp(allow,"1"))) {message(sock,400,"Invalid option");return;}
+        char path_conf[1400],text[32];snprintf(path_conf,sizeof path_conf,"%s/remote.conf",root);snprintf(text,sizeof text,"ALLOW_REPLACE=%s\n",allow);
+        if(atomic_config(path_conf,text)) {message(sock,500,"Could not save");return;}
+        message(sock,200,!strcmp(allow,"1")?"Your other PS5 can now replace saves here (a rollback copy is always kept)":"Your other PS5 can only send saves for you to replace");return;
+    }
     if(!strcmp(path,"/api/sync")) {int result=upload_queue();message(sock,result?502:200,result?"Upload pending; local backups retained":"Queued backups uploaded");return;}
     if(!strcmp(path,"/api/sync-one")) {
         char file[128],ready[144];struct pscloud_snapshot s;
@@ -2251,12 +2281,6 @@ static void action(int sock,const char *path,const char *form) {
             else snprintf(last,sizeof last,"%s",*text?text:"Your other PS5 did not answer");
         }
         message(sock,sent?200:409,sent?result:last);return;
-    }
-    if(!strcmp(path,"/api/remote")) {
-        char allow[8];if(parameter(form,"allow_replace",allow,sizeof allow)||(strcmp(allow,"0")&&strcmp(allow,"1"))) {message(sock,400,"Invalid option");return;}
-        char path_conf[1400],text[32];snprintf(path_conf,sizeof path_conf,"%s/remote.conf",root);snprintf(text,sizeof text,"ALLOW_REPLACE=%s\n",allow);
-        if(atomic_config(path_conf,text)) {message(sock,500,"Could not save");return;}
-        message(sock,200,!strcmp(allow,"1")?"Your other PS5 can now replace saves here (a rollback copy is always kept)":"Your other PS5 can only send saves for you to replace");return;
     }
     if(!strcmp(path,"/api/sync-get")) {
         char closed[8],file[128],sha[65],why[300];
@@ -2675,6 +2699,7 @@ static void serve(int sock,int *locked) {
     if(!strcmp(method,"GET") && !strcmp(url,"/api/cloud-profiles")) {cloud_profiles_json(sock);return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/api/peers")) {peers_json(sock);return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/api/peers/discover")) {peers_discover_json(sock);return;}
+    if(!strcmp(method,"GET") && !strcmp(url,"/api/startup-window")) {const char *json=startup_window_enabled()?"{\"open\":true}":"{\"open\":false}";respond(sock,200,"application/json",json,strlen(json));return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/api/remote")) {const char *json=remote_replace_allowed()?"{\"allow_replace\":true}":"{\"allow_replace\":false}";respond(sock,200,"application/json",json,strlen(json));return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/api/cloud-housekeeping")) {cloud_housekeeping_json(sock);return;}
     if(!strcmp(method,"GET") && !strcmp(url,"/api/encryption")) {const char *json=pscloud_encryption_on()?"{\"on\":true}":"{\"on\":false}";respond(sock,200,"application/json",json,strlen(json));return;}
@@ -3269,9 +3294,9 @@ static void *home_screen_main(void *unused) {
     if(written>0)pscloud_log("WARN","Home screen tile skipped: /user/app/" HOME_ICON_ID " belongs to another application");
     else if(written<0)pscloud_log("WARN","Home screen tile files could not be written: %s: %s (%d)",home_icon_step,strerror(home_icon_error),home_icon_error);
     else home_screen_register();
-    /* Open the dashboard on the console, unless turned off or a game may be running. */
-    char off[1100],game[16];snprintf(off,sizeof off,"%s/no-browser",root);
-    if(!access(off,F_OK))pscloud_log("INFO","Home screen tile: browser opening is turned off");
+    /* Open the dashboard on the console only when turned on, and never over a game. */
+    char game[16];
+    if(!startup_window_enabled())pscloud_log("INFO","Started quietly: the PS5 browser is not opened at start");
     else if(running_game(game))pscloud_log("INFO","Home screen tile: browser not opened, a game may be running");
     else home_screen_browser();
     return NULL;

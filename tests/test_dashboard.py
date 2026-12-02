@@ -82,6 +82,42 @@ class DashboardTests(unittest.TestCase):
 
     def selected(self,**extra):return dict(dict(user='1eb70483',title='PPSA02433',slot=SLOT),**extra)
 
+    def test_ps5_window_at_start_is_off_until_turned_on_and_respects_no_browser(self):
+        wanted=lambda:self.request('/api/startup-window')[1]['open']
+        config=self.root/'startup-window.conf';flag=self.root/'no-browser'
+        self.assertFalse(wanted());self.assertFalse(config.exists())
+        self.assertEqual(self.request('/api/startup-window',{'open':'1'})[0],200)
+        self.assertEqual(config.read_text(),'OPEN=1\n');self.assertTrue(wanted())
+        self.process.terminate();self.process.communicate(timeout=5);self.start_server()
+        self.assertTrue(wanted())
+        # The file of earlier versions still keeps the window closed, until the switch is turned on.
+        flag.write_text('');self.assertFalse(wanted())
+        self.assertEqual(self.request('/api/startup-window',{'open':'0'})[0],200)
+        self.assertTrue(flag.exists());self.assertFalse(wanted())
+        self.assertEqual(self.request('/api/startup-window',{'open':'1'})[0],200)
+        self.assertFalse(flag.exists());self.assertTrue(wanted())
+        for bad in ({'open':'yes'},{'other':'1'}):
+            with self.subTest(bad=bad):self.assertEqual(self.request('/api/startup-window',bad)[0],400)
+        self.assertEqual(self.request('/api/startup-window',{'open':'0'},token=False,raw=True)[0],401)
+        self.assertTrue(wanted())
+        self.assertEqual(self.request('/api/startup-window',{'open':'0'})[0],200)
+        self.assertEqual(config.read_text(),'OPEN=0\n');self.assertFalse(wanted())
+
+    def test_allowing_the_other_ps5_to_replace_saves_is_saved_without_a_selected_save(self):
+        # The switch sends no game selection; it used to answer "Unsupported save selection".
+        allowed=lambda:self.request('/api/remote')[1]['allow_replace']
+        config=self.root/'remote.conf'
+        self.assertFalse(allowed())
+        for value,want in (('1',True),('0',False),('1',True)):
+            status,data=self.request('/api/remote',{'allow_replace':value});self.assertEqual(status,200,data)
+            self.assertEqual(config.read_text(),'ALLOW_REPLACE=%s\n'%value);self.assertEqual(allowed(),want)
+        self.process.terminate();self.process.communicate(timeout=5);self.start_server()
+        self.assertTrue(allowed())
+        for bad in ({'allow_replace':'yes'},{'other':'1'}):
+            with self.subTest(bad=bad):self.assertEqual(self.request('/api/remote',bad)[0],400)
+        self.assertEqual(self.request('/api/remote',{'allow_replace':'0'},token=False,raw=True)[0],401)
+        self.assertTrue(allowed())
+
     def test_users_and_save_status_are_read_only_and_cover_profiles_without_saves(self):
         empty=self.home/'1eb70485';empty.mkdir();(empty/'username.dat').write_bytes(b'Guest\0\0\0')
         (self.home/'1eb70483/username.dat').write_bytes(b'Main')

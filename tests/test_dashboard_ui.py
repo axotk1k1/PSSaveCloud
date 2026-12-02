@@ -316,3 +316,10 @@ vm.runInContext([line('const NO_CREATE_FIRMWARE='),line('function createBlocked(
 """
         run=subprocess.run([node,'-e',script],cwd=ROOT,capture_output=True,text=True,timeout=60)
         self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
+    def test_ps5_window_switch_has_english_and_russian(self):
+        html=(ROOT/'ps5/ui.html').read_text(encoding='utf-8')
+        self.assertIn('<input id="startupWindow" type="checkbox">',html)
+        for text in ('PS5 screen','Open PS5 window on startup','PSSaveCloud will open its window on the PS5 at start',
+                     'PSSaveCloud will start quietly. Open it with its tile on the PS5'):
+            with self.subTest(text=text):self.assertIn("'%s':'"%text,html)

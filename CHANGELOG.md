@@ -3,6 +3,28 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.2.2 — quiet start
+
+- PSSaveCloud no longer opens the PS5 browser when it starts. It runs in the background and shows
+  only the notification. The **PSSaveCloud** tile under **Media** is registered as before and
+  opens the dashboard when you press it.
+- New switch **Cloud settings → PS5 screen → Open PS5 window on startup** (English and Russian),
+  off by default, saved on the console in `startup-window.conf`. When on, the browser is opened at
+  start unless a game may be running.
+- The file `/data/pscloud/no-browser` of earlier versions still keeps the window closed; turning
+  the switch on removes it.
+- Fixed: the switch **Allow my other PS5 to update saves on this PS5** was not saved; the console
+  answered `Unsupported save selection` (the request was handled after the check for a selected
+  save; older than this version). Covered by a new PC test.
+- Tested on the PC: 260 host tests, 1 skipped, from a clean checkout with a TLS shutdown added to
+  the test WebDAV server only; 3 failures and 3 errors remain in the Google sign-in and
+  online-update tests, features this fork removed.
+- Seen on the 12.40 console with the home build: starts as 1.2.2, the tile is already registered,
+  the log says the browser is not opened at start, the dashboard answers on port 8082, and
+  saving **Allow my other PS5 to update saves on this PS5** answers HTTP 200 (saved as off).
+  **Not yet seen on the console:** the screen itself, the tile press, a start with the window
+  switch turned on, and turning the other-PS5 switch on.
+
 ## Version 1.2.1 — missed backups on game close
 
 Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF
