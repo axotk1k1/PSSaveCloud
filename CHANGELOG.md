@@ -5,6 +5,10 @@ The current overview is in [README.md](README.md).
 
 ## Version 1.2.2 — quiet start
 
+Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF
+has not been run on a console; the same code with a built-in cloud was run on 12.40. It was
+checked for the home password, certificate and server address: none are in it.
+
 - PSSaveCloud no longer opens the PS5 browser when it starts. It runs in the background and shows
   only the notification. The **PSSaveCloud** tile under **Media** is registered as before and
   opens the dashboard when you press it.
