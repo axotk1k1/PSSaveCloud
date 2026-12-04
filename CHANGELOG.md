@@ -46,7 +46,10 @@ address: none are in it.
 - Tested on the PC: 280 host tests, 1 skipped; all new tests pass. 44 failures and errors remain,
   all present before this release (cloud upload against the test TLS WebDAV server, Google sign-in,
   online update, worker uploads); 7 that failed before now pass. The page flow was run in headless Chromium against the host
-  build, in English and Russian. **Nothing of this has been tried on a console or in a game.**
+  build, in English and Russian. **No GarlicMgr archive has been imported on a console or tried
+  in a game.**
+- Seen on the 12.40 console with the home build: starts as 1.4.0; `/api/games` lists 278 slots
+  (not cut at 256) and *GTA VI* shows its 10 slots, `SAVEDATASARC0000`–`0006` included.
 
 ## Version 1.3.0 — move saves to another profile
 
