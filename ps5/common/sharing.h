@@ -20,6 +20,9 @@ struct pscloud_share_options {
                         * one. With from_title equal to the title, the keystone must match but the
                         * files may differ, as in an ordinary import. */
     void (*progress)(int step,unsigned slot,unsigned slots); /* check/restore, may be NULL */
+    int keystone_warn; /* check/restore from another title: a different game key is reported as a
+                        * warning instead of a refusal. The receiving save keeps its own keystone
+                        * either way; the game may still refuse data of another build. */
 };
 /* What a check or restore is doing: keeping a copy of a save here, writing into a temporary
  * copy of it (which stays bound to this profile), replacing the live saves. */
@@ -36,5 +39,7 @@ int pscloud_share_game(const char *home,const char *root,const char *appmeta,
 int pscloud_share_validate(const unsigned char *archive,size_t size,const char *title);
 /* Reason for the last refusal (empty when none was recorded). */
 const char *pscloud_share_error(void);
+/* Warnings of the last check or restore (empty when none), such as a different game key. */
+const char *pscloud_share_warning(void);
 int pscloud_firmware_valid(unsigned fw);
 #endif

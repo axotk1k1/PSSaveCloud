@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import embed_ui  # noqa: E402
 
 PARTS = ['managed', 'mount', 'restore', 'zip', 'log', 'cloud', 'snapshot', 'appmeta', 'bundle', 'savemeta',
-         'sharing', 'slotcreate', 'livemem']
+         'sharing', 'slotcreate', 'livemem', 'update', 'garlic']
 ACCEPTED = ['https://webdav.yandex.ru/PS5Backups', 'https://example.com/PS5Backups', 'https://192.168.1.50:8091/x',
             'http://192.168.1.50:8091/PS5Backups', 'http://10.0.0.2/PS5Backups', 'http://172.16.0.1:80/x',
             'http://172.31.255.254/x', 'http://127.0.0.1:8091/x', 'http://my-pc.local:8091/PS5Backups',
@@ -53,7 +53,7 @@ def build_dashboard(work, password):
                     '-DPSCLOUD_BACKUP_EMBEDDED', '-DPSCLOUD_DOWNLOAD_EMBEDDED', '-DPSCLOUD_EMBEDDED', *defines,
                     *[str(work / p) for p in ['ps5/dashboard.c', 'ps5/backup.c', 'ps5/download.c', 'src/worker.c']],
                     *[str(work / 'ps5/common' / f'{n}.c') for n in PARTS],
-                    '-o', str(binary), '-lcurl', '-lcrypto', '-lsqlite3', '-pthread'], check=True)
+                    '-o', str(binary), '-lcurl', '-lcrypto', '-lsqlite3', '-lz', '-pthread'], check=True)
     return binary
 
 

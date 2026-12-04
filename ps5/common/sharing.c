@@ -33,8 +33,16 @@
 #define SLOTS 128
 #define FILES 4096
 /* Save operations are serialized by the caller, so one shared reason buffer suffices. */
-static char share_error[200];
+static char share_error[200],share_warning[400];
 const char *pscloud_share_error(void) {return share_error;}
+const char *pscloud_share_warning(void) {return share_warning;}
+static void warn(const char *format,...) {
+    char text[200];va_list args;va_start(args,format);vsnprintf(text,sizeof text,format,args);va_end(args);
+    pscloud_log("WARN","%s",text);
+    if(!strstr(share_warning,text)&&strlen(share_warning)+strlen(text)+3<sizeof share_warning)
+        snprintf(share_warning+strlen(share_warning),sizeof share_warning-strlen(share_warning),"%s%s",*share_warning?". ":"",text);
+}
+static int keystone_warn_only;
 static void refuse(const char *format,...) {
     va_list args;va_start(args,format);vsnprintf(share_error,sizeof share_error,format,args);va_end(args);
     pscloud_log("ERROR","%s",share_error);
@@ -281,7 +289,10 @@ static int same_keystone(int dir,const struct entry *sys) {
  * already has (after renaming files called like their slot). Anything else is refused. A slot
  * just created here (fresh) has no files yet to compare with. */
 static int transfer_payload(int dir,const struct entry *archive,const struct entry *sys,const char *from,const char *to,int fresh,int exact) {
-    if(!same_keystone(dir,sys)) {refuse("%s here has a different game key than %s of the other game, so they are not the same game",to,from);return -1;}
+    if(!same_keystone(dir,sys)) {
+        if(!keystone_warn_only) {refuse("%s here has a different game key than %s of the other game, so they are not the same game",to,from);return -1;}
+        warn("%s here has a different game key than %s of the archive; the game key of %s is kept, but the game may not accept the data",to,from,to);
+    }
     if(!exact)fresh=1; /* the same game in another profile: any file names, as in an import */
     struct entry *files=calloc(FILES,sizeof *files);unsigned count=0;unsigned long present=0;
     int bad=!files||zip_index(archive->data,archive->size,files,FILES,&count)||count_payload(dir,0,&present);
@@ -515,7 +526,7 @@ static void drop_empty_slots(struct package *p) {
     p->count=kept;
 }
 int pscloud_share_game(const char *home,const char *root,const char *appmeta,const char *user,const char *title,int mode,const unsigned char *archive,size_t size,const struct pscloud_share_options *options,char published[128],char checksum[65]) {
-    published[0]=0;checksum[0]=0;share_error[0]=0;
+    published[0]=0;checksum[0]=0;share_error[0]=0;share_warning[0]=0;keystone_warn_only=options&&options->keystone_warn;
     const char *only=options?options->only:NULL;int allow_version=options&&options->allow_version,skip_missing=options&&options->skip_missing;
     int create_missing=options&&options->create_missing,not_installed=options&&options->not_installed,uninstalled=0;
     const char *from_title=options&&options->from_title&&*options->from_title?options->from_title:NULL;char from_slots[SLOTS][64];
@@ -654,12 +665,19 @@ int pscloud_share_game(const char *home,const char *root,const char *appmeta,con
         if(bad)refuse("Save slot %s metadata does not belong to this game and profile",p->slots[i]);
         if(!bad&&meta.account_size&&first.account_size&&(meta.account_size!=first.account_size||memcmp(meta.account,first.account,meta.account_size))) {bad=1;refuse("Save slot %s belongs to a different account than the other slots",p->slots[i]);}
         if(!bad&&meta.account_size&&!first.account_size)first=meta;
-        if(!bad&&probe) {bad=!same_keystone(dir,&p->sys[i]);if(bad)refuse("%s here has a different game key than the saves of the other game, so they are not the same game",p->slots[i]);}
+        if(!bad&&probe) {
+            bad=!same_keystone(dir,&p->sys[i]);
+            if(bad&&keystone_warn_only) {bad=0;warn("%s here has a different game key than the saves of the archive; the game keys of this console are kept, but the game may not accept the data",p->slots[i]);}
+            if(bad)refuse("%s here has a different game key than the saves of the other game, so they are not the same game",p->slots[i]);
+        }
         else if(!bad&&from_title) {
             int fresh=0;for(unsigned k=0;k<created_count;k++)if(!strcmp(created[k],p->slots[i]))fresh=1;
             bad=transfer_payload(dir,&p->entries[i+1],&p->sys[i],from_slots[i],p->slots[i],fresh,strcmp(from_title,title)!=0);
         }
-        else if(!bad&&mode&&extract_payload(dir,&p->entries[i+1])) {bad=1;refuse("Slot %s data could not be written into this console's save container (too large or unsafe)",p->slots[i]);}
+        else if(!bad&&mode) {
+            if(keystone_warn_only&&p->v2&&!same_keystone(dir,&p->sys[i]))warn("%s here has a different game key than the save in the archive; the game key of this console is kept, but the game may not accept the data",p->slots[i]);
+            if(extract_payload(dir,&p->entries[i+1])) {bad=1;refuse("Slot %s data could not be written into this console's save container (too large or unsafe)",p->slots[i]);}
+        }
         if(!bad&&mode&&other_profile&&meta.account_size==8) {
             /* The save here keeps its own metadata and keys, so it stays this profile's. */
             unsigned char account[8];

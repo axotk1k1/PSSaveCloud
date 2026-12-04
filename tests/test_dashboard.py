@@ -19,6 +19,14 @@ FILE='ps5-11.40-PPSA02433-'+'b'*32+'.zip'
 SLOT='PlayerSaveSlot0Save'
 PREFIX='/backups/Crash%20Bandicoot%204%20-%20PPSA02433/User-1eb70483/'+SLOT+'/'
 
+def read_port(process):
+    """The port a dashboard-host reports; log lines (the certificate bundle install) may come first."""
+    line=''
+    while not line.startswith('PSCLOUD_DASHBOARD_PORT='):
+        line=process.stdout.readline()
+        if not line:raise RuntimeError('dashboard-host exited before reporting its port')
+    return int(line.strip().split('=',1)[1])
+
 class DashboardTests(unittest.TestCase):
     def test_ui_ids_unique_and_settings_activity_sections_present(self):
         import re
@@ -35,8 +43,8 @@ class DashboardTests(unittest.TestCase):
         subprocess.run(['cc','-O2','-std=c11','-Wall','-Wextra','-Werror',
                         '-DPSCLOUD_HOST_TEST','-DPSCLOUD_BACKUP_EMBEDDED','-DPSCLOUD_DOWNLOAD_EMBEDDED','-DPSCLOUD_EMBEDDED',
                         *[str(ROOT/p) for p in ['ps5/dashboard.c','ps5/backup.c','ps5/download.c','src/worker.c']],
-                        *[str(ROOT/'ps5/common'/n) for n in ['managed.c','mount.c','restore.c','zip.c','log.c','cloud.c','snapshot.c','appmeta.c','bundle.c','savemeta.c','google.c','sharing.c','slotcreate.c','livemem.c','update.c']],
-                        '-o',str(ROOT/'dashboard-host'),'-lcurl','-lcrypto','-lsqlite3','-pthread'],check=True)
+                        *[str(ROOT/'ps5/common'/n) for n in ['managed.c','mount.c','restore.c','zip.c','log.c','cloud.c','snapshot.c','appmeta.c','bundle.c','savemeta.c','google.c','sharing.c','slotcreate.c','livemem.c','update.c','garlic.c']],
+                        '-o',str(ROOT/'dashboard-host'),'-lcurl','-lcrypto','-lsqlite3','-lz','-pthread'],check=True)
 
     def setUp(self):
         self.fixture=test_worker.WorkerTest();self.fixture.setUp()
@@ -60,7 +68,12 @@ class DashboardTests(unittest.TestCase):
         self.process=subprocess.Popen([str(ROOT/'dashboard-host'),str(self.root),str(self.home),'0'],
                                       env=dict(os.environ,PSCLOUD_TEST_PAYLOAD=str(self.payload),**extra),
                                       stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
-        self.port=int(self.process.stdout.readline().strip().split('=',1)[1])
+        # Log lines (the certificate bundle install) may come before the port.
+        line=''
+        while not line.startswith('PSCLOUD_DASHBOARD_PORT='):
+            line=self.process.stdout.readline()
+            if not line:raise RuntimeError('dashboard-host exited before reporting its port')
+        self.port=int(line.strip().split('=',1)[1])
         self.process.stdout.readline()
         connection=http.client.HTTPConnection('127.0.0.1',self.port,timeout=10)
         connection.request('GET','/');response=connection.getresponse();self.cookie=response.getheader('Set-Cookie').split(';')[0];response.read();connection.close()
@@ -1198,7 +1211,7 @@ const found=SaveImport.slots(files);const pkg=SaveImport.pack(found,'7.00');fs.w
         (other/'root/spool'/(name+'.identity')).write_text('USER_ID=1eb70484\nTITLE=PPSA02433\nSAVE_NAME=WholeGame\nSHA256=%s\nCREATED_UNIX=%d\n'%(sha,int(time.time())))
         b=subprocess.Popen([str(ROOT/'dashboard-host'),str(other/'root'),str(other/'home'),'0'],env=dict(os.environ,PSCLOUD_TEST_UDP_PORT=str(udp_b)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         try:
-            port_b=int(b.stdout.readline().strip().split('=',1)[1]);b.stdout.readline()
+            port_b=read_port(b);b.stdout.readline()
             # Console A (this test's dashboard) with the game's save and the share fixture.
             self.process.terminate();self.process.communicate(timeout=5)
             fixture=self.fixture.root/'generic';test_portable.PortableTests.sfo(self,fixture/'save1','save1',b'\x44'*8)
@@ -1252,7 +1265,7 @@ const found=SaveImport.slots(files);const pkg=SaveImport.pack(found,'7.00');fs.w
         (other/'root/peers.conf').write_text('127.0.0.1:%d\n'%self.port);(other/'root/links.conf').write_text('1eb70484 1eb70483\n')
         b=subprocess.Popen([str(ROOT/'dashboard-host'),str(other/'root'),str(other/'home'),'0'],env=dict(os.environ,PSCLOUD_TEST_UDP_PORT=str(free_udp()),PSCLOUD_TEST_GENERIC_PAYLOADS=str(fixture)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         try:
-            port_b=int(b.stdout.readline().strip().split('=',1)[1]);b.stdout.readline()
+            port_b=read_port(b);b.stdout.readline()
             context=self.selected(slot='WholeGame')
             self.assertEqual(self.request('/api/sync-push',dict(context,closed='yes'))[0],400)  # not set up yet
             self.request('/api/peers',{'peers':'127.0.0.1:%d'%port_b});self.request('/api/links',{'user':'1eb70483','linked':'1eb70484'})
@@ -1434,7 +1447,7 @@ const found=SaveImport.slots(files);const pkg=SaveImport.pack(found,'7.00');fs.w
         (other/'root/preferences.conf').write_text('AUTO_UPLOAD=0\nACTIVITY_REFRESH=1\nLOCAL_KEEP_LATEST=0\nCOMPACT_BACKUPS=1\nGAME_CLOSE_BACKUP=0\n')
         b=subprocess.Popen([str(ROOT/'dashboard-host'),str(other/'root'),str(other/'home'),'0'],env=dict(os.environ,PSCLOUD_TEST_UDP_PORT=str(free_udp()),PSCLOUD_TEST_GENERIC_PAYLOADS=str(fixture)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         try:
-            port_b=int(b.stdout.readline().strip().split('=',1)[1]);b.stdout.readline()
+            port_b=read_port(b);b.stdout.readline()
             self.request('/api/peers',{'peers':'127.0.0.1:%d'%port_b});self.request('/api/links',{'user':'1eb70483','linked':'1eb70484'})
             status_url='/api/sync-status?user=1eb70483&title=PPSA02433'
             data=self.request(status_url)[1];self.assertEqual(data['state'],'cloud_newer',data)
@@ -1716,7 +1729,8 @@ const found=SaveImport.slots(files);const pkg=SaveImport.pack(found,'7.00');fs.w
         for i in range(300):(another/f'sdimg_replay{i}').write_bytes(b'file')
         status,data=self.request('/api/games');self.assertEqual(status,200)
         self.assertEqual(data['games'][0]['title'],'PPSA02433')
-        self.assertTrue(data['games'][0]['supported']);self.assertTrue(data['truncated'])
+        self.assertTrue(data['games'][0]['supported']);self.assertFalse(data['truncated'])
+        self.assertEqual(sum(g['title']=='PPSA10595' for g in data['games']),300)
 
     def test_stop_requires_pairing_and_shuts_down_cleanly(self):
         self.assertEqual(self.request('/api/stop',{},token=False)[0],401)
@@ -1951,6 +1965,134 @@ const found=SaveImport.slots(files);const pkg=SaveImport.pack(found,'7.00');fs.w
         users={u['name']:u for u in self.request('/api/users')[1]['users']}
         self.assertEqual((users['Alice']['account_id'],users['Alice']['account_linked'],users['Alice']['account_source']),('0102030405060708',True,'registry'))
         self.assertEqual((users['Bob']['account_id'],users['Bob']['account_linked'],users['Bob']['account_source']),('',False,'registry'))
+
+    def test_every_game_slot_is_listed_on_a_console_with_many_saves(self):
+        """GTA VI (PPSA38500): 17 sdimg_ files, 10 slots of the game and 7 console backup copies.
+        Up to 1.3.0 a 256-slot budget for the whole console dropped the 7 SAVEDATASARC slots."""
+        slots=['SAVEDATAPlayer','SAVEDATASettingsProfileSettings','sce_sdmemory']+['SAVEDATASARC%04d'%i for i in range(7)]
+        backups=['sce_bu_'+s for s in slots[:2]+slots[3:8]]
+        gta=self.home/'1eb70483/savedata_prospero/PPSA38500';gta.mkdir(parents=True)
+        for name in slots+backups:(gta/('sdimg_'+name)).write_bytes(self.original)
+        self.assertEqual(len(list(gta.glob('sdimg_*'))),17)
+        for t in range(30):  # 300 slots of other games, read before or after GTA VI
+            folder=self.home/'1eb70483/savedata_prospero'/('PPSA2%04d'%t);folder.mkdir()
+            for i in range(10):(folder/('sdimg_slot%d'%i)).write_bytes(b'')
+        status,data=self.request('/api/games');self.assertEqual(status,200)
+        listed=sorted(g['slot'] for g in data['games'] if g['title']=='PPSA38500')
+        self.assertEqual(listed,sorted(slots));self.assertFalse(data['truncated'])
+        self.assertEqual(len(data['games']),1+10+300)  # with the fixture's own PPSA02433 slot
+
+    # ---- GarlicMgr archives: PPSA01593 of Player A (another region) into PPSA01603 of Player B ----
+    def garlic_profiles(self,**extra):
+        """Player A (1eb70483) and Player B (1eb70484); B has PPSA01603 with its own save hero."""
+        self.process.terminate();self.process.communicate(timeout=5)
+        self.fixtures=self.fixture.root/'profiles';self.fixtures.mkdir()
+        (self.home/'1eb70483/username.dat').write_bytes(b'Player A')
+        (self.home/'1eb70484').mkdir();(self.home/'1eb70484/username.dat').write_bytes(b'Player B')
+        self.b=self.home/'1eb70484/savedata_prospero/PPSA01603';self.b.mkdir(parents=True)
+        image=bytearray(self.original);image[4096]=2;image+=bytes(1024*1024-len(image));(self.b/'sdimg_hero').write_bytes(image)
+        self.profile_save(self.fixtures/'1eb70484-PPSA01603-hero','PPSA01603','hero',self.ACCOUNT_B,{'progress.bin':b'player B progress'},user=0x1eb70484)
+        # The same save as a slot creation template opens it (host mounts are named by slot).
+        self.profile_save(self.fixtures/'hero','PPSA01603','hero',self.ACCOUNT_B,{'progress.bin':b'player B progress'},user=0x1eb70484)
+        for title in ('PPSA01593','PPSA01603'):
+            meta=self.root/'appmeta'/title;meta.mkdir(parents=True);(meta/'param.json').write_text(json.dumps({'titleId':title,'contentVersion':'01.000.000'}))
+        self.save_db(self.root,'1eb70484',[])
+        import sqlite3
+        db=sqlite3.connect(str(self.root/'system/system_data/savedata_prospero/1eb70484/db/user/savedata.db'))
+        db.execute("insert into savedata (title_id,dir_name,main_title,sub_title,detail,tmp_dir_name,is_broken,user_param,blocks,free_blocks,size_kib,mtime,fake_broken,account_id,user_id,faked_owner,cloud_icon_url,cloud_revision,game_title_id,system_blocks,convert_performance,account_id_in_usb_path) values ('PPSA01603','hero','Game','','','',0,0,16,0,1024,'2026-10-01T10:00:00.00Z',0,?,?,0,'',0,'PPSA01603',0,0,0)",(int.from_bytes(self.ACCOUNT_B,'little',signed=True),0x1eb70484))
+        db.commit();db.close()
+        self.start_server(PSCLOUD_TEST_GENERIC_PAYLOADS=str(self.fixtures),**extra)
+
+    def garlic_upload(self,data):
+        status,_,body=self.binary('/api/garlic-upload',data);return status,json.loads(body)
+
+    def garlic(self,summary,**extra):
+        return dict(dict(id=summary['id'],group='0',target_user_id='1eb70484',target_title_id='PPSA01603',slots='hero',closed='yes'),**extra)
+
+    def test_garlic_decrypted_archive_from_another_profile_and_region_keeps_the_receivers_sce_sys(self):
+        import test_garlic
+        self.garlic_profiles()
+        target=self.fixtures/'1eb70484-PPSA01603-hero';sfo=(target/'sce_sys/param.sfo').read_bytes();before=(self.b/'sdimg_hero').read_bytes()
+        archive=test_garlic.garlic_dec('PPSA01593',[(self.ACCOUNT_A,0x1eb70483,{'hero':{'progress.bin':b'player A progress'},'sce_bu_hero':{'progress.bin':b'old'}}),
+                                                     (self.ACCOUNT_B,0x1eb70484,{'hero':{'progress.bin':b'other'}})])
+        status,summary=self.garlic_upload(archive);self.assertEqual(status,200,summary)
+        self.assertEqual((summary['kind'],summary['title'],len(summary['groups'])),('decrypted','PPSA01593',2))
+        self.assertEqual(summary['groups'][0]['account_id'],self.ACCOUNT_A[::-1].hex())
+        self.assertEqual(len(list((self.root/'garlic').glob('*.zip'))),1)
+        # A replacement needs a check of the same choice first.
+        self.assertEqual(self.request('/api/garlic-apply',self.garlic(summary,confirm='yes'))[0],400)
+        status,checked=self.request('/api/garlic-check',self.garlic(summary));self.assertEqual(status,200,checked)
+        self.assertTrue(checked['cross_region']);self.assertTrue(checked['other_profile']);self.assertEqual(checked['source_title'],'PPSA01593')
+        self.assertEqual((self.b/'sdimg_hero').read_bytes(),before)  # a check writes nothing
+        self.assertEqual(self.request('/api/garlic-apply',self.garlic(summary,group='1',confirm='yes'))[0],400)  # another choice
+        self.assertEqual(self.request('/api/garlic-apply',self.garlic(summary))[0],400)  # not confirmed
+        status,done=self.request('/api/garlic-apply',self.garlic(summary,confirm='yes'));self.assertEqual(status,200,done)
+        # Player A's game file, Player B's metadata, key and binding.
+        self.assertEqual((target/'progress.bin').read_bytes(),b'player A progress')
+        self.assertEqual((target/'sce_sys/param.sfo').read_bytes(),sfo);self.assertNotIn(self.ACCOUNT_A,sfo)
+        self.assertEqual((target/'sce_sys/keystone').read_bytes(),b'K'*96)
+        kept=list((self.root/'rollback').glob('restore-PPSA01603-1eb70484-*'));self.assertEqual(len(kept),1)
+        self.assertEqual((kept[0]/'before-0.img').read_bytes(),before)
+        progress=self.request('/api/move-progress')[1];self.assertEqual((progress['step'],progress['apply'],progress['other_profile']),('done',True,True))
+        # The console backup copy goes into the real slot when asked; never into an sce_ slot.
+        status,checked=self.request('/api/garlic-check',self.garlic(summary,slots='sce_bu_hero=hero'));self.assertEqual(status,200,checked)
+        self.assertEqual(self.request('/api/garlic-check',self.garlic(summary,slots='hero=sce_bu_hero'))[0],400)
+
+    def test_garlic_archive_with_another_game_key_is_written_with_a_warning(self):
+        import test_garlic
+        self.garlic_profiles()
+        target=self.fixtures/'1eb70484-PPSA01603-hero'
+        status,summary=self.garlic_upload(test_garlic.garlic_dec('PPSA01593',[(self.ACCOUNT_A,0x1eb70483,{'hero':{'progress.bin':b'A'}})],key=b'X'*96))
+        self.assertEqual(status,200,summary)
+        status,checked=self.request('/api/garlic-check',self.garlic(summary));self.assertEqual(status,200,checked)
+        self.assertIn('different game key',checked['warning'])
+        status,done=self.request('/api/garlic-apply',self.garlic(summary,confirm='yes'));self.assertEqual(status,200,done)
+        self.assertEqual((target/'progress.bin').read_bytes(),b'A');self.assertEqual((target/'sce_sys/keystone').read_bytes(),b'K'*96)
+
+    def test_garlic_new_slot_is_created_bound_to_the_receiving_profile(self):
+        import test_garlic
+        self.garlic_profiles(PSCLOUD_TEST_REGISTRY='Player B:'+self.ACCOUNT_REGISTRY[::-1].hex())
+        status,summary=self.garlic_upload(test_garlic.garlic_dec('PPSA01593',[(self.ACCOUNT_A,0x1eb70483,{'hero':{'progress.bin':b'A progress'}})]))
+        request=self.garlic(summary,slots='hero=fresh',create_missing='yes')
+        status,checked=self.request('/api/garlic-check',request);self.assertEqual(status,200,checked)
+        self.assertFalse((self.b/'sdimg_fresh').exists())
+        status,done=self.request('/api/garlic-apply',dict(request,confirm='yes'));self.assertEqual(status,200,done)
+        self.assertTrue((self.b/'sdimg_fresh').exists())
+        sfo=(self.fixtures/'fresh/sce_sys/param.sfo').read_bytes()
+        self.assertIn(self.ACCOUNT_REGISTRY,sfo);self.assertNotIn(self.ACCOUNT_A,sfo)
+        self.assertIn(b'PPSA01603\0',sfo);self.assertIn(struct.pack('<I',0x1eb70484),sfo);self.assertNotIn(struct.pack('<I',0x1eb70483),sfo)
+        self.assertEqual((self.fixtures/'fresh/progress.bin').read_bytes(),b'A progress')
+
+    def test_garlic_encrypted_archive_from_another_console_asks_for_the_decrypted_one(self):
+        import test_garlic
+        self.garlic_profiles(PSCLOUD_TEST_MOUNT_FAIL='1')
+        before=(self.b/'sdimg_hero').read_bytes()
+        status,summary=self.garlic_upload(test_garlic.garlic_enc('PPSA01593',(('hero',),)));self.assertEqual(status,200,summary)
+        self.assertEqual(summary['kind'],'encrypted')
+        status,refused=self.request('/api/garlic-check',self.garlic(summary));self.assertEqual(status,400,refused)
+        self.assertTrue(refused['foreign_console']);self.assertIn('_saves_dec.zip',refused['message'])
+        self.assertEqual((self.b/'sdimg_hero').read_bytes(),before)
+        self.assertEqual(self.request('/api/move-progress')[1]['step'],'failed')
+
+    def test_garlic_encrypted_archive_of_this_console_is_opened_and_written(self):
+        import test_garlic
+        images=self.fixture.root/'opened';hero=images/'hero'
+        self.profile_save(hero,'PPSA01593','hero',self.ACCOUNT_A,{'progress.bin':b'opened on this PS5'})
+        self.garlic_profiles(PSCLOUD_TEST_GARLIC_IMAGES=str(images))
+        status,summary=self.garlic_upload(test_garlic.garlic_enc('PPSA01593',(('hero',),)));self.assertEqual(status,200,summary)
+        self.assertEqual(self.request('/api/garlic-check',self.garlic(summary))[0],200)
+        status,done=self.request('/api/garlic-apply',self.garlic(summary,confirm='yes'));self.assertEqual(status,200,done)
+        self.assertEqual((self.fixtures/'1eb70484-PPSA01603-hero/progress.bin').read_bytes(),b'opened on this PS5')
+
+    def test_garlic_upload_refuses_other_zips_and_keeps_one_archive(self):
+        import test_garlic
+        self.garlic_profiles()
+        b=io.BytesIO()
+        with zipfile.ZipFile(b,'w') as z:z.writestr('manifest.txt','FORMAT=PSCLOUD_PORTABLE_GAME_V2\n')
+        status,refused=self.garlic_upload(b.getvalue());self.assertEqual(status,400);self.assertIn('Not a GarlicMgr save archive',refused['message'])
+        for _ in range(2):self.assertEqual(self.garlic_upload(test_garlic.garlic_dec())[0],200)
+        self.assertEqual(len(list((self.root/'garlic').iterdir())),1)
+        self.assertEqual(self.request('/api/garlic-discard',{})[0],200);self.assertEqual(list((self.root/'garlic').iterdir()),[])
 
     def sfo_fixture(self,folder,title,slot,account=b'\x01'*8):
         (folder/'sce_sys').mkdir(parents=True)

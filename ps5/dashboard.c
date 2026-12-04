@@ -13,6 +13,7 @@
 #include "common/sharing.h"
 #include "common/slotcreate.h"
 #include "common/livemem.h"
+#include "common/garlic.h"
 /* The cloud can be built in (set at build time, see ps5/Makefile): a build with HOME_PASS
  * always uses that server. A build without it, such as a public release, uses whatever the
  * user saves on the Cloud settings page. */
@@ -190,7 +191,7 @@ static pthread_cond_t clients_done=PTHREAD_COND_INITIALIZER;
 static unsigned clients;
 static _Atomic int background_active,background_result,background_cancelled;
 static pthread_mutex_t cache_mutex=PTHREAD_MUTEX_INITIALIZER;
-static char games_cache[262144],queue_cache[65536];
+static char queue_cache[65536];
 static char background_name[256];
 static void cache_store(char *cache,size_t cap,const char *json) {
     pthread_mutex_lock(&cache_mutex);snprintf(cache,cap,"%s",json);pthread_mutex_unlock(&cache_mutex);
@@ -497,8 +498,14 @@ static int has_local_backup(const char *title) {
     }
     closedir(d);return found;
 }
+/* Every save slot of every game and profile, except the console's own backup copies (sce_bu_).
+ * The list grows as needed: a fixed 256-slot budget for the whole console used to drop slots of
+ * games read last (GTA VI showed 3 of its 10 slots). GAMES_SLOT_LIMIT only bounds memory. */
+#define GAMES_SLOT_LIMIT 8192U
+#define GAMES_JSON_LIMIT (32U*1024U*1024U)
 static void games(int sock) {
-    const size_t cap=262144;char *json=malloc(cap);if(!json) {message(sock,500,"Out of memory");return;}
+    size_t cap=262144;char *json=malloc(cap);if(!json) {message(sock,500,"Out of memory");return;}
+    int full=0;
     snprintf(json,cap,"{\"games\":[");size_t pos=strlen(json);unsigned count=0;
     int dir=pscloud_open_directory(home);if(dir<0) {free(json);message(sock,500,"User save folders unavailable");return;}
     int scan=openat(dir,".",O_RDONLY | O_DIRECTORY);DIR *users=scan>=0?fdopendir(scan):NULL;
@@ -506,12 +513,12 @@ static void games(int sock) {
     struct dirent *u;
     for(unsigned priority=0;priority<2;priority++) {
     rewinddir(users);
-    while((u=readdir(users)) && count<256) {
+    while((u=readdir(users)) && count<GAMES_SLOT_LIMIT && !full) {
         if(!safe_word(u->d_name,16))continue;
         char path[1400];snprintf(path,sizeof path,"%s/%s/savedata_prospero",home,u->d_name);
         int fd=pscloud_open_directory(path);if(fd<0)continue;
         DIR *titles=fdopendir(fd);if(!titles) {close(fd);continue;}struct dirent *t;
-        while((t=readdir(titles)) && count<256) {
+        while((t=readdir(titles)) && count<GAMES_SLOT_LIMIT && !full) {
             if(strlen(t->d_name)!=9 || strncmp(t->d_name,"PPSA",4) || !safe_word(t->d_name,9))continue;
             if((!strcmp(t->d_name,"PPSA02433"))!=(priority==0))continue;
             char name[256],escaped_name[1536],meta[1400];int installed=!pscloud_app_meta_dir(appmeta,t->d_name,meta,sizeof meta);
@@ -520,15 +527,20 @@ static void games(int sock) {
             int titlefd=openat(fd,t->d_name,O_RDONLY | O_DIRECTORY | O_NOFOLLOW);if(titlefd<0)continue;
             DIR *slots=fdopendir(titlefd);if(!slots) {close(titlefd);continue;}struct dirent *e;
             int backed=has_local_backup(t->d_name);
-            while((e=readdir(slots)) && count<256) {
+            while((e=readdir(slots)) && count<GAMES_SLOT_LIMIT && !full) {
                 if(strncmp(e->d_name,"sdimg_",6) || !strncmp(e->d_name,"sdimg_sce_bu_",13) || !safe_word(e->d_name+6,63))continue;
                 int supported=safe_word(e->d_name+6,63);
                 char main[128],sub[128],detail[256],emain[800],esub[800],edetail[1600];
                 pscloud_save_slot_info(home,u->d_name,t->d_name,e->d_name+6,main,sizeof main,sub,sizeof sub,detail,sizeof detail);
                 escaped(emain,sizeof emain,main);escaped(esub,sizeof esub,sub);escaped(edetail,sizeof edetail,detail);
                 struct stat image;long long modified=fstatat(dirfd(slots),e->d_name,&image,AT_SYMLINK_NOFOLLOW)?0:(long long)image.st_mtime;
+                if(cap-pos<16384) {
+                    char *bigger=cap*2<=GAMES_JSON_LIMIT?realloc(json,cap*2):NULL;
+                    if(!bigger) {full=1;break;}
+                    json=bigger;cap*=2;
+                }
                 int written=snprintf(json+pos,cap-pos,"%s{\"user\":\"%s\",\"title\":\"%s\",\"slot\":\"%s\",\"name\":\"%s\",\"icon\":\"/api/icon?title=%s\",\"installed\":%s,\"supported\":%s,\"label\":\"%s\",\"sub\":\"%s\",\"detail\":\"%s\",\"modified\":%lld,\"backup\":%s}",count?",":"",u->d_name,t->d_name,e->d_name+6,escaped_name,t->d_name,installed?"true":"false",supported?"true":"false",emain,esub,edetail,modified,backed?"true":"false");
-                if(written<0 || (size_t)written>=cap-pos-4)break;
+                if(written<0 || (size_t)written>=cap-pos-4) {full=1;break;}
                 pos+=(size_t)written;count++;
             }
             closedir(slots);
@@ -536,7 +548,7 @@ static void games(int sock) {
         closedir(titles);
     }
     }
-    closedir(users);close(dir);snprintf(json+pos,cap-pos,"],\"truncated\":%s}",count>=256?"true":"false");cache_store(games_cache,sizeof games_cache,json);respond(sock,200,"application/json",json,strlen(json));free(json);
+    closedir(users);close(dir);snprintf(json+pos,cap-pos,"],\"truncated\":%s}",full||count>=GAMES_SLOT_LIMIT?"true":"false");respond(sock,200,"application/json",json,strlen(json));free(json);
 }
 /* Read-only: console profiles so a receiver without any saves can still be chosen. */
 static void users(int sock) {
@@ -2249,6 +2261,140 @@ static void move_action(int sock,int applying,const char *form) {
     char json[640];snprintf(json,sizeof json,"{\"ok\":true,\"file\":\"%s\",\"sha256\":\"%s\",\"other_profile\":%s,\"message\":\"%s\"}",file,expected,other_profile?"true":"false",applying?"Saves moved; the previous saves are kept for rollback. Check progress in-game":"Checked on temporary copies; nothing is changed yet");
     respond(sock,200,"application/json",json,strlen(json));
 }
+/* ---- Archives made by GarlicMgr (see common/garlic.h) ----
+ * The browser sends the archive as it is; it is written to <root>/garlic/<id>.zip (one at a time,
+ * up to 8 GiB, never held in memory) and read from there. A check and a replacement turn the
+ * chosen saves of one profile into a portable package that the sharing engine writes into the
+ * chosen profile and game, keeping each receiving save's own sce_sys (keys and owner) and a
+ * rollback copy. A save created anew is bound to the receiving profile (account and number). */
+#define GARLIC_UPLOAD_LIMIT (8ULL*1024*1024*1024)
+static int garlic_id_valid(const char *id) {return strlen(id)==32&&strspn(id,"0123456789abcdef")==32;}
+static int garlic_folder(char out[1400]) {
+    snprintf(out,1400,"%s/garlic",root);int parent=pscloud_open_directory(root);if(parent<0)return -1;
+    (void)mkdirat(parent,"garlic",0700);close(parent);
+    int dir=pscloud_open_directory(out);struct stat st;int bad=dir<0||fstat(dir,&st)||!S_ISDIR(st.st_mode);
+    if(dir>=0)close(dir);
+    return bad?-1:0;
+}
+/* Only the newest archive is kept: each can be gigabytes. */
+static void garlic_clear(const char *keep) {
+    char folder[1400];if(garlic_folder(folder))return;
+    int dir=pscloud_open_directory(folder);if(dir<0)return;
+    int scan=dup(dir);DIR *d=scan>=0?fdopendir(scan):NULL;if(!d) {if(scan>=0)close(scan);close(dir);return;}
+    struct dirent *e;
+    while((e=readdir(d)))if(e->d_name[0]!='.'&&(!keep||strncmp(e->d_name,keep,32)))(void)unlinkat(dir,e->d_name,0);
+    closedir(d);close(dir);
+}
+static void garlic_report(int step,unsigned slot,unsigned slots) {move_step(step==1?"unpack":"open",slot,slots);}
+static void garlic_summary(int sock,const char *id,const struct pscloud_garlic *g) {
+    size_t capacity=256*1024;char *json=malloc(capacity),*inner=malloc(capacity);
+    if(!json||!inner||pscloud_garlic_json(g,inner,capacity)) {free(json);free(inner);message(sock,500,"The archive summary is too large");return;}
+    char name[256]="",escaped_name[1536];pscloud_app_name(appmeta,g->title,name,sizeof name);escaped(escaped_name,sizeof escaped_name,name);
+    char version[32];int installed=!pscloud_app_version(appmeta,g->title,version,sizeof version);
+    snprintf(json,capacity,"{\"ok\":true,\"id\":\"%s\",\"name\":\"%s\",\"installed\":%s,%s",id,escaped_name,installed?"true":"false",inner+1);
+    respond(sock,200,"application/json",json,strlen(json));free(json);free(inner);
+}
+static void garlic_upload(int sock,const char *body,size_t have,unsigned long long length) {
+    if(!length||length>GARLIC_UPLOAD_LIMIT) {message(sock,400,"The archive must be smaller than 8 GiB");return;}
+    char folder[1400],id[33],part[1500],path[1500];
+    if(garlic_folder(folder)||pscloud_random_id(id)) {message(sock,500,"PSSaveCloud folder unavailable");return;}
+    garlic_clear(NULL);
+    snprintf(part,sizeof part,"%s/%s.part",folder,id);snprintf(path,sizeof path,"%s/%s.zip",folder,id);
+    int fd=open(part,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);if(fd<0) {message(sock,500,"The archive could not be stored on the PS5");return;}
+    unsigned long long done=0;int bad=0;char *buffer=malloc(1<<20);time_t idle=time(NULL)+60;
+    if(have>length)have=(size_t)length;
+    for(size_t at=0;at<have;) {ssize_t w=write(fd,body+at,have-at);if(w<0&&errno==EINTR)continue;if(w<=0) {bad=1;break;}at+=(size_t)w;}
+    done=have;
+    while(!bad&&buffer&&done<length&&time(NULL)<idle) {
+        size_t want=length-done>(1<<20)?(1<<20):(size_t)(length-done);ssize_t got=recv(sock,buffer,want,0);
+        if(got<0&&(errno==EINTR||errno==EAGAIN||errno==EWOULDBLOCK))continue;
+        if(got<=0)break;
+        for(ssize_t at=0;at<got;) {ssize_t w=write(fd,buffer+at,(size_t)(got-at));if(w<0&&errno==EINTR)continue;if(w<=0) {bad=1;break;}at+=w;}
+        done+=(unsigned long long)got;idle=time(NULL)+60;
+    }
+    free(buffer);
+    if(fsync(fd))bad=1;
+    if(close(fd))bad=1;
+    if(bad||done!=length) {unlink(part);message(sock,400,bad?"The archive could not be stored on the PS5 (is the console storage full?)":"The upload stopped before the whole archive arrived; try again");return;}
+    if(rename(part,path)) {unlink(part);message(sock,500,"The archive could not be stored on the PS5");return;}
+    fd=open(path,O_RDONLY|O_NOFOLLOW);struct pscloud_garlic *g=calloc(1,sizeof *g);
+    if(fd<0||!g||pscloud_garlic_scan(fd,g)) {
+        char reason[400];snprintf(reason,sizeof reason,"Not a GarlicMgr save archive: %s",g&&*pscloud_garlic_error()?pscloud_garlic_error():"it could not be read");
+        char shown[800];escaped(shown,sizeof shown,reason);
+        if(fd>=0)close(fd);
+        free(g);unlink(path);message(sock,400,shown);return;
+    }
+    close(fd);pscloud_log("EVENT","GarlicMgr archive received: %s, %llu bytes",g->title,length);
+    garlic_summary(sock,id,g);pscloud_garlic_free(g);free(g);
+}
+static void garlic_action(int sock,int applying,const char *form) {
+    char id[40]={0},group_text[8]={0},user[32]={0},title[16]={0},list[1024]={0},into[1024],only[1024],closed[8],flag[8],confirm[8];
+    if(parameter(form,"closed",closed,sizeof closed)||strcmp(closed,"yes")) {message(sock,400,"Close the game and confirm before writing saves");return;}
+    if(parameter(form,"id",id,sizeof id)||!garlic_id_valid(id)) {message(sock,400,"Upload the archive again");return;}
+    if(parameter(form,"target_user_id",user,sizeof user)||!safe_word(user,16)) {message(sock,400,"Choose the receiving profile");return;}
+    if(parameter(form,"target_title_id",title,sizeof title)||move_end(user,title)) {message(sock,400,"Choose the receiving game");return;}
+    if(parameter(form,"group",group_text,sizeof group_text)||strspn(group_text,"0123456789")!=strlen(group_text)||!*group_text) {message(sock,400,"Choose whose saves to use");return;}
+    if(parameter(form,"slots",list,sizeof list)||move_slots(list,into,only)) {message(sock,400,"Invalid save choice");return;}
+    char path[1400];struct stat st;snprintf(path,sizeof path,"%s/%s",home,user);
+    if(lstat(path,&st)||!S_ISDIR(st.st_mode)) {message(sock,400,"This console has no such receiving profile");return;}
+    if(title_running(title)>0) {message(sock,409,"Close the game before writing saves into it");return;}
+    char version[32];if(pscloud_app_version(appmeta,title,version,sizeof version)) {message(sock,400,"Install this game on this PS5 before writing its saves");return;}
+    int create_missing=!parameter(form,"create_missing",flag,sizeof flag)&&!strcmp(flag,"yes");
+    if(applying&&(parameter(form,"confirm",confirm,sizeof confirm)||strcmp(confirm,"yes"))) {message(sock,400,"Run the check and confirm the replacement first");return;}
+    char folder[1400],archive[1500];if(garlic_folder(folder)) {message(sock,500,"PSSaveCloud folder unavailable");return;}
+    snprintf(archive,sizeof archive,"%s/%s.zip",folder,id);
+    int fd=open(archive,O_RDONLY|O_NOFOLLOW);struct pscloud_garlic *g=calloc(1,sizeof *g);
+    if(fd<0||!g) {if(fd>=0)close(fd);free(g);message(sock,400,"The archive is no longer on the PS5; upload it again");return;}
+    pthread_mutex_lock(&move_mutex);move_state.apply=applying;move_state.other_profile=0;pthread_mutex_unlock(&move_mutex);
+    move_step("read",0,0);
+    if(pscloud_garlic_scan(fd,g)) {close(fd);free(g);move_step("failed",0,0);message(sock,400,"The archive could not be read again; upload it again");return;}
+    unsigned group=(unsigned)atoi(group_text);
+    /* Whose saves they are, against the account this console records for the receiving profile. */
+    unsigned char mine[8];const char *source="";char target_account[17]="";
+    if(pscloud_profile_account(home,system_root,user,mine,&source)==1)for(int i=0;i<8;i++)snprintf(target_account+2*i,3,"%02x",mine[7-i]);
+    memset(mine,0,sizeof mine);
+    unsigned fw=firmware_id&0xffff0000U;if(!pscloud_firmware_valid(fw))fw=0x11400000U;
+    unsigned char *package=NULL;size_t size=0;char account[17]="";
+    int bad=pscloud_garlic_package(fd,g,group,only,root,version,fw,garlic_report,&package,&size,account);
+    close(fd);
+    if(bad) {
+        char reason[400];snprintf(reason,sizeof reason,"%s",*pscloud_garlic_error()?pscloud_garlic_error():"The chosen saves could not be read");
+        int foreign=pscloud_garlic_foreign();pscloud_garlic_free(g);free(g);move_step("failed",0,0);
+        char json[700],shown[500];escaped(shown,sizeof shown,reason);
+        snprintf(json,sizeof json,"{\"ok\":false,\"foreign_console\":%s,\"message\":\"%s\"}",foreign?"true":"false",shown);
+        pscloud_log("WARN","Dashboard result (HTTP 400): %s",reason);respond(sock,400,"application/json",json,strlen(json));return;
+    }
+    int other_profile=!*account||!*target_account||strcmp(account,target_account);
+    int cross_region=strcmp(g->title,title)!=0;char from[10];snprintf(from,sizeof from,"%s",g->title);
+    pscloud_garlic_free(g);free(g);
+    pthread_mutex_lock(&move_mutex);move_state.other_profile=other_profile;pthread_mutex_unlock(&move_mutex);
+    struct pscloud_share_options options={.system_root=system_root,.into=into,.from_title=cross_region?from:NULL,.other_profile=other_profile,.progress=move_report,
+        .allow_version=1,.create_missing=create_missing,.keystone_warn=1};
+    /* A replacement counts only after a check of this archive, profile, game and choice of saves. */
+    char choice[1400],tag[17],proof[1600];unsigned char sum[32];unsigned digest_length=0;
+    snprintf(choice,sizeof choice,"%s|%u|%s|%s|%d|%s",id,group,user,title,create_missing,into);
+    if(!EVP_Digest(choice,strlen(choice),sum,&digest_length,EVP_sha256(),NULL)||digest_length!=32) {free(package);move_step("failed",0,0);message(sock,500,"Save choice could not be recorded");return;}
+    for(unsigned i=0;i<8;i++)snprintf(tag+2*i,3,"%02x",sum[i]);
+    snprintf(proof,sizeof proof,"%s/%s.check-%s",folder,id,tag);
+    if(applying) {
+        char checked[65]={0},actual[65]={0};int p=open(proof,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+        int valid=p>=0&&read(p,checked,64)==64;if(p>=0)close(p);
+        unsigned char d[32];unsigned n=0;if(valid&&EVP_Digest(package,size,d,&n,EVP_sha256(),NULL)&&n==32)for(unsigned i=0;i<32;i++)snprintf(actual+2*i,3,"%02x",d[i]);
+        if(!valid||strcmp(checked,actual)) {free(package);move_step("failed",0,0);message(sock,400,"Run the check again: it does not match this choice of saves");return;}
+    }
+    pscloud_log("EVENT","%s GarlicMgr saves of %s (account %s) into profile %s %s%s",applying?"Writing":"Checking",from,*account?account:"unknown",user,title,cross_region?" (another region)":"");
+    char published[128],sha[65];
+    bad=pscloud_share_game(home,root,appmeta,user,title,applying?2:1,package,size,&options,published,sha);free(package);
+    if(!bad&&!applying)bad=atomic_config(proof,sha);
+    if(!bad&&applying) {(void)unlink(proof);pscloud_notify("Save replaced for %s. The previous save is kept for rollback",title);}
+    move_step(bad?"failed":"done",0,0);
+    if(bad) {char reason[400];const char *why=pscloud_share_error();snprintf(reason,sizeof reason,"Transfer refused: %s",*why?why:"see Activity for details. Live restores retain rollback");message(sock,400,reason);return;}
+    char warning[1200];escaped(warning,sizeof warning,pscloud_share_warning());
+    char json[2400];snprintf(json,sizeof json,"{\"ok\":true,\"other_profile\":%s,\"cross_region\":%s,\"source_title\":\"%s\",\"source_account\":\"%s\",\"target_account\":\"%s\",\"warning\":\"%s\",\"message\":\"%s\"}",
+        other_profile?"true":"false",cross_region?"true":"false",from,account,target_account,warning,
+        applying?"Saves written; the previous saves are kept for rollback. Check progress in-game":"Checked on temporary copies; nothing is changed yet");
+    respond(sock,200,"application/json",json,strlen(json));
+}
 static void action(int sock,const char *path,const char *form) {
     pscloud_log("EVENT","Dashboard action: %s",path);
     struct pscloud_snapshot chosen;char closed[8];
@@ -2332,6 +2478,8 @@ static void action(int sock,const char *path,const char *form) {
         message(sock,200,!strcmp(allow,"1")?"Your other PS5 can now replace saves here (a rollback copy is always kept)":"Your other PS5 can only send saves for you to replace");return;
     }
     if(!strcmp(path,"/api/transfer-check")||!strcmp(path,"/api/transfer-apply")) {move_action(sock,!strcmp(path,"/api/transfer-apply"),form);return;}
+    if(!strcmp(path,"/api/garlic-check")||!strcmp(path,"/api/garlic-apply")) {garlic_action(sock,!strcmp(path,"/api/garlic-apply"),form);return;}
+    if(!strcmp(path,"/api/garlic-discard")) {garlic_clear(NULL);message(sock,200,"The uploaded archive was removed from the PS5");return;}
     if(!strcmp(path,"/api/sync")) {int result=upload_queue();message(sock,result?502:200,result?"Upload pending; local backups retained":"Queued backups uploaded");return;}
     if(!strcmp(path,"/api/sync-one")) {
         char file[128],ready[144];struct pscloud_snapshot s;
@@ -2741,6 +2889,11 @@ static void serve(int sock,int *locked) {
             while(have<n) {ssize_t got=recv(sock,text+have,n-have,0);if(got<=0)break;have+=(size_t)got;}
             text[n]=0;if(have!=n)message(sock,400,"Incomplete profiles upload");else editor_profiles_store(sock,url+21,text,n);
             free(text);return;
+        }
+        if(!strcmp(url,"/api/garlic-upload")||!strncmp(url,"/api/garlic-upload?",19)) {
+            unsigned long long total=strtoull(length,&end,10);
+            if(!*length||*end) {message(sock,400,"Content length missing");return;}
+            garlic_upload(sock,body,size-headers,total);return;
         }
         if(!strncmp(url,"/api/import?",12)||!strncmp(url,"/api/share-import?",18)) {
             if(!*length || *end || !n || n>PSCLOUD_RESTORE_MAX) {message(sock,400,"ZIP upload limit is 512 MiB");return;}

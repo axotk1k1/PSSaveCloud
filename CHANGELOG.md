@@ -3,6 +3,51 @@
 Every release, newest first, with what was verified on a console and what was not.
 The current overview is in [README.md](README.md).
 
+## Version 1.4.0 — GarlicMgr archives and every save slot
+
+Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF
+has not been run on a console. It was checked for the home password, certificate and server
+address: none are in it.
+
+- **Upload a backup from your PC** (Back up tab) now also takes archives of
+  [GarlicMgr](https://github.com/earthonion/garlic-savemgr), and finds out by itself what was chosen:
+  - a PSSaveCloud whole-game backup goes to the import queue, as before;
+  - a PSSaveCloud shared save (`manifest.txt`) goes to **Share → Receive**;
+  - a GarlicMgr decrypted archive (`PPSAxxxxx_saves_dec.zip`, *Export All Decrypted*);
+  - a GarlicMgr encrypted archive (`PPSAxxxxx_saves.zip`). Its save containers are opened on this
+    PS5, which only works for an archive made on this PS5. Otherwise the page asks for the
+    `_saves_dec.zip`.
+- The archive is streamed to `/data/pscloud/garlic/` (up to 8 GiB; only the last one is kept,
+  **Remove the archive from the PS5** deletes it). The page shows the format, the game, and the
+  saves of each profile found in it, by account. Garlic puts all profiles of a console under the
+  same names; they are told apart by `ACCOUNT_ID` and the profile number in `param.sfo`.
+- Choose whose saves, the receiving profile, and for each save whether it replaces an existing
+  slot or becomes a new one. The console's own backup copies (`sce_bu_*`) are unticked by default.
+  A save of another title ID of the game is moved as **another region**
+  (e.g. `PPSA01593` → `PPSA01603`).
+- The saves are checked on a temporary copy first, and written only after confirmation. Writing
+  keeps a rollback copy of the receiving saves. An existing slot keeps its own `sce_sys` (account,
+  profile number, keys); a new slot is bound to the receiving profile, as in 1.3.0. A different
+  game key (`keystone`) is reported as a warning, and the receiving slot's own key is kept.
+  The step list follows `/api/move-progress`, with the new steps `unpack` and `open`.
+- New: `POST /api/garlic-upload` (raw ZIP body), `/api/garlic-check`, `/api/garlic-apply`
+  (`id`, `group`, `target_user_id`, `target_title_id`, `slots=FROM=TO,…`, `closed=yes`,
+  `create_missing`, `confirm=yes`), `/api/garlic-discard`.
+- **Fix: every save slot is listed.** `/api/games` stopped at 256 slots for the whole console, so
+  games read last lost slots: *Grand Theft Auto VI* (`PPSA38500`) showed 3 of its 10 slots
+  (`SAVEDATASARC0000`–`0006` were missing) with “Some additional save data is omitted”. The list
+  now grows as needed; only the console's own backup copies `sce_bu_*` are hidden. The hidden
+  slots could not be chosen on the page for a single-slot backup or a move.
+- Tests: GarlicMgr archives (decrypted stored and deflated, encrypted, profile split, refusals,
+  another console), import into another profile and region with `account_id`/`user_id`
+  rebinding, the receiving `sce_sys` kept, PSSaveCloud archives as before, and 17 `sdimg_*` →
+  10 slots. Several test files now build with `garlic.c` and read the port after the
+  certificate log line.
+- Tested on the PC: 280 host tests, 1 skipped; all new tests pass. 44 failures and errors remain,
+  all present before this release (cloud upload against the test TLS WebDAV server, Google sign-in,
+  online update, worker uploads); 7 that failed before now pass. The page flow was run in headless Chromium against the host
+  build, in English and Russian. **Nothing of this has been tried on a console or in a game.**
+
 ## Version 1.3.0 — move saves to another profile
 
 Released with a ready `pscloud-dashboard.elf`: a public build, without any password. That ELF

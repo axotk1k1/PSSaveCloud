@@ -27,8 +27,8 @@ class ShutdownTest(unittest.TestCase):
                         '-DPSCLOUD_HOST_TEST','-DPSCLOUD_BACKUP_EMBEDDED','-DPSCLOUD_DOWNLOAD_EMBEDDED','-DPSCLOUD_EMBEDDED',
                         f'-DHOME_URL="https://127.0.0.1:{cls.cloud.getsockname()[1]}/x"','-DHOME_USER="u"','-DHOME_PASS="p"',
                         *[str(work/p) for p in ['ps5/dashboard.c','ps5/backup.c','ps5/download.c','src/worker.c']],
-                        *[str(work/'ps5/common'/n) for n in ['managed.c','mount.c','restore.c','zip.c','log.c','cloud.c','snapshot.c','appmeta.c','bundle.c','savemeta.c','sharing.c','slotcreate.c','livemem.c']],
-                        '-o',str(cls.binary),'-lcurl','-lcrypto','-lsqlite3','-pthread'],check=True)
+                        *[str(work/'ps5/common'/n) for n in ['managed.c','mount.c','restore.c','zip.c','log.c','cloud.c','snapshot.c','appmeta.c','bundle.c','savemeta.c','sharing.c','slotcreate.c','livemem.c','update.c','garlic.c']],
+                        '-o',str(cls.binary),'-lcurl','-lcrypto','-lsqlite3','-lz','-pthread'],check=True)
 
     @classmethod
     def tearDownClass(cls):

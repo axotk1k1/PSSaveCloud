@@ -36,7 +36,7 @@ class ShareOptions(ctypes.Structure):
     """Mirrors struct pscloud_share_options in ps5/common/sharing.h, field for field."""
     _fields_=[('only',ctypes.c_char_p),('allow_version',ctypes.c_int),('skip_missing',ctypes.c_int),('create_missing',ctypes.c_int),('not_installed',ctypes.c_int),
               ('into',ctypes.c_char_p),('from_title',ctypes.c_char_p),('live',ctypes.c_int),('system_root',ctypes.c_char_p),
-              ('other_profile',ctypes.c_int),('progress',ctypes.c_void_p)]
+              ('other_profile',ctypes.c_int),('progress',ctypes.c_void_p),('keystone_warn',ctypes.c_int)]
 
 class GenericSharingTests(unittest.TestCase):
     @classmethod

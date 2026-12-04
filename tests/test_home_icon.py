@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PARTS = ['managed', 'mount', 'restore', 'zip', 'log', 'cloud', 'snapshot', 'appmeta', 'bundle', 'savemeta',
-         'sharing', 'slotcreate', 'livemem']
+         'sharing', 'slotcreate', 'livemem', 'update', 'garlic']
 
 
 class HomeIconTest(unittest.TestCase):
@@ -32,7 +32,7 @@ class HomeIconTest(unittest.TestCase):
                         '-DHOME_URL="https://127.0.0.1:1/x"', '-DHOME_USER="u"', '-DHOME_PASS="p"',
                         *[str(work / p) for p in ['ps5/dashboard.c', 'ps5/backup.c', 'ps5/download.c', 'src/worker.c']],
                         *[str(work / 'ps5/common' / f'{n}.c') for n in PARTS],
-                        '-o', str(cls.binary), '-lcurl', '-lcrypto', '-lsqlite3', '-pthread'], check=True)
+                        '-o', str(cls.binary), '-lcurl', '-lcrypto', '-lsqlite3', '-lz', '-pthread'], check=True)
 
     @classmethod
     def tearDownClass(cls):
